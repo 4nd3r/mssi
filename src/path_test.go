@@ -1,0 +1,151 @@
+package main
+
+import (
+	"net"
+	"strings"
+	"testing"
+
+	"github.com/OwlShack/meshcore-go"
+	"github.com/OwlShack/meshcore-go/companion"
+)
+
+func TestSetContactPath(t *testing.T) {
+	app := testApp()
+	app.contacts = []contact{{Name: "rep", Pub: pub(2)}}
+	app.slots[1].target = &target{kind: "dm", name: "rep", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.cur = 1
+
+	var raw [64]byte
+	copy(raw[:], []byte{0xaa, 0xbb})
+	fresh := contactFromResponse(companion.ContactResponse{
+		PublicKey: pub(2), AdvertName: "rep", OutPathLen: meshcore.MakePathLen(1, 2), OutPath: raw,
+	})
+	app.setContactPath(fresh)
+	if got := app.contacts[0].pathString(); got != "AA,BB" {
+		t.Fatalf("path = %q, want AA,BB", got)
+	}
+	if got := app.promptInfo(app.slots[1]); got != "AA,BB" {
+		t.Fatalf("prompt path = %q, want AA,BB", got)
+	}
+
+	// A later zero-hop path and a reset (flood) path are picked up too.
+	fresh = contactFromResponse(companion.ContactResponse{
+		PublicKey: pub(2), AdvertName: "rep", OutPathLen: meshcore.MakePathLen(1, 0),
+	})
+	app.setContactPath(fresh)
+	if got := app.promptInfo(app.slots[1]); got != "0HOP" {
+		t.Fatalf("prompt path = %q, want 0HOP", got)
+	}
+	fresh = contactFromResponse(companion.ContactResponse{PublicKey: pub(2), AdvertName: "rep", OutPathLen: 0xFF})
+	app.setContactPath(fresh)
+	if got := app.promptInfo(app.slots[1]); got != "FLOOD" {
+		t.Fatalf("prompt path = %q, want FLOOD after reset", got)
+	}
+}
+
+// No path-change line is emitted when the resolved state is unchanged.
+func TestSetLocalPathNoChangeSilent(t *testing.T) {
+	app := testApp()
+	app.contacts = []contact{{Name: "rep", Pub: pub(2)}}
+	prefix := [6]byte{2, 2, 2, 2, 2, 2}
+	app.slots[1].target = &target{kind: dmKind, name: "rep", prefix: prefix}
+
+	app.setLocalPath(prefix, outPathUnknown, nil) // FLOOD -> FLOOD
+	if got := app.slots[1].texts(); len(got) != 0 {
+		t.Fatalf("unchanged path wrote %q", got)
+	}
+	app.setLocalPath(prefix, meshcore.MakePathLen(1, 0), nil) // FLOOD -> 0HOP
+	if got := app.slots[1].texts(); len(got) != 1 || !strings.HasSuffix(got[0], " rep path set from FLOOD to 0HOP") {
+		t.Fatalf("first change = %q", got)
+	}
+	app.setLocalPath(prefix, 0, nil) // 0HOP -> 0HOP
+	if got := app.slots[1].texts(); len(got) != 1 {
+		t.Fatalf("unchanged 0HOP wrote %q", got)
+	}
+}
+
+// PUSH_CODE_PATH_UPDATED carries just the public key; the client re-fetches the
+// contact and applies its new path.
+func TestPathUpdatedPush(t *testing.T) {
+	host, dev := net.Pipe()
+	defer host.Close()
+	defer dev.Close()
+	link := NewLink(host)
+	go link.Run()
+
+	reply := contactPathFrame(t, 2, "rep", []byte{0xaa, 0xbb}, meshcore.MakePathLen(1, 2))
+	go func() {
+		parser := companion.NewFrameParser()
+		buf := make([]byte, 512)
+		for {
+			n, err := dev.Read(buf)
+			if err != nil {
+				return
+			}
+			for _, f := range parser.Feed(buf[:n]) {
+				if len(f.Data) == 0 || f.Data[0] != companion.CmdGetContactByKey {
+					continue
+				}
+				dev.Write(reply)
+			}
+		}
+	}()
+
+	app := testApp()
+	app.link = link
+	app.contacts = []contact{{Name: "rep", Pub: pub(2)}}
+	app.slots[1].target = &target{kind: dmKind, name: "rep", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.cur = 1
+
+	app.handlePush(companion.Response{
+		Code: companion.PushPathUpdated,
+		Data: companion.PushPathUpdatedResponse{PublicKey: pub(2)},
+	})
+
+	runUpdates(t, app)
+	if got := app.contacts[0].pathString(); got != "AA,BB" {
+		t.Fatalf("path = %q, want AA,BB", got)
+	}
+	if got := app.slots[1].texts(); len(got) != 1 || !strings.HasSuffix(got[0], " rep path set from FLOOD to AA,BB") {
+		t.Fatalf("slot = %q, want path set line", got)
+	}
+}
+
+func contactPathFrame(t *testing.T, seed byte, name string, outPath []byte, pathLen byte) []byte {
+	t.Helper()
+	p := make([]byte, 148)
+	p[0] = companion.RespContact
+	for i := 1; i <= 32; i++ {
+		p[i] = seed
+	}
+	p[33] = 1 // type: chat
+	p[35] = pathLen
+	copy(p[36:100], outPath)
+	copy(p[100:132], name)
+	return mustFrame(companion.FrameTypeIncoming, p)
+}
+
+// TestStalePathClearedByFloodSent: if the companion reports a send went flood
+// while the local mirror has a known path, the mirror is cleared to FLOOD.
+func TestStalePathClearedByFloodSent(t *testing.T) {
+	app := testApp()
+	app.contacts = []contact{{Name: "rep", Pub: pub(2), OutPathKnown: true,
+		OutPathLen: meshcore.MakePathLen(1, 2), OutPath: []byte{0xaa, 0xbb}}}
+	prefix := [6]byte{2, 2, 2, 2, 2, 2}
+
+	// Direct/flood mismatch: cleared.
+	app.checkSentFlood(prefix, companion.SentResponse{IsFlood: true, HasExtended: true})
+	if c := app.contacts[0]; c.OutPathKnown || c.pathString() != "FLOOD" {
+		t.Fatalf("after flood SENT: %+v path=%q", c, c.pathString())
+	}
+
+	// No mismatch / legacy replies do nothing.
+	app.contacts[0].OutPathKnown = true
+	app.contacts[0].OutPathLen = meshcore.MakePathLen(1, 2)
+	app.contacts[0].OutPath = []byte{0xaa, 0xbb}
+	app.checkSentFlood(prefix, companion.SentResponse{IsFlood: false, HasExtended: true})
+	app.checkSentFlood(prefix, companion.SentResponse{IsFlood: true, HasExtended: false})
+	if c := app.contacts[0]; !c.OutPathKnown || c.pathString() != "AA,BB" {
+		t.Fatalf("mirror cleared unexpectedly: %+v path=%q", c, c.pathString())
+	}
+}

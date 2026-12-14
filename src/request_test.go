@@ -1,0 +1,978 @@
+package main
+
+import (
+	"encoding/binary"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/OwlShack/meshcore-go"
+	"github.com/OwlShack/meshcore-go/companion"
+	"github.com/gdamore/tcell/v2"
+)
+
+func sleepMs(ms int) { time.Sleep(time.Duration(ms) * time.Millisecond) }
+
+// fakeLoginCompanion answers CMD_SEND_LOGIN with SENT, records passwords, and
+// optionally pushes a LOGIN_SUCCESS/FAIL after a delay.
+func fakeLoginCompanion(t *testing.T, dev net.Conn, perms byte, fail bool) chan string {
+	t.Helper()
+	pws := make(chan string, 8)
+	go func() {
+		parser := companion.NewFrameParser()
+		buf := make([]byte, 512)
+		for {
+			n, err := dev.Read(buf)
+			if err != nil {
+				return
+			}
+			for _, f := range parser.Feed(buf[:n]) {
+				if len(f.Data) == 0 {
+					continue
+				}
+				if f.Data[0] == companion.CmdSendLogin {
+					pws <- string(f.Data[33:])
+					dev.Write(mustFrame(companion.FrameTypeIncoming, []byte{companion.RespSent}))
+					go func() {
+						sleepMs(20)
+						if fail {
+							dev.Write(mustFrame(companion.FrameTypeIncoming,
+								[]byte{companion.PushLoginFail, 0, 2, 2, 2, 2, 2, 2}))
+						} else {
+							dev.Write(mustFrame(companion.FrameTypeIncoming,
+								[]byte{companion.PushLoginSuccess, perms, 2, 2, 2, 2, 2, 2}))
+						}
+					}()
+					continue
+				}
+				dev.Write(mustFrame(companion.FrameTypeIncoming, []byte{companion.RespOk}))
+			}
+		}
+	}()
+	return pws
+}
+
+func waitPw(t *testing.T, ch chan string) []string {
+	t.Helper()
+	var out []string
+	timeout := time.After(2 * time.Second)
+	for {
+		select {
+		case p := <-ch:
+			out = append(out, p)
+		case <-timeout:
+			return out
+		}
+	}
+}
+
+// TestRequestModePrompt: repeaters/rooms/sensors open in request mode ("! ").
+func TestRequestModePrompt(t *testing.T) {
+	app := testApp()
+	app.contacts = []contact{{Name: "rep", Pub: pub(2), Type: advTypeRepeater}}
+	app.openDM(app.contacts[0])
+	if got := app.prompt(); got != "1 rep! " {
+		t.Fatalf("request prompt = %q", got)
+	}
+	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	if got := app.prompt(); got != "1 rep# " {
+		t.Fatalf("command prompt = %q", got)
+	}
+	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	if got := app.prompt(); got != "1 rep! " {
+		t.Fatalf("back to request prompt = %q", got)
+	}
+}
+
+// TestLoginDefaults: bare l defaults to "" for repeaters and "hello" for rooms.
+func TestLoginDefaults(t *testing.T) {
+	fakeLogin := func(t *testing.T, typ byte) chan string {
+		host, dev := net.Pipe()
+		t.Cleanup(func() { host.Close(); dev.Close() })
+		link := NewLink(host)
+		go link.Run()
+		pws := fakeLoginCompanion(t, dev, 0, false)
+		app := testApp()
+		app.link = link
+		app.contacts = []contact{{Name: "node", Pub: pub(2), Type: typ}}
+		app.slots[1].target = &target{kind: dmKind, name: "node", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+		app.doLogin(app.slots[1], "")
+		return pws
+	}
+	if got := waitPw(t, fakeLogin(t, advTypeRepeater)); len(got) != 1 || got[0] != "" {
+		t.Fatalf("repeater login password = %q, want empty", got)
+	}
+	if got := waitPw(t, fakeLogin(t, advTypeRoom)); len(got) != 1 || got[0] != "hello" {
+		t.Fatalf("room login password = %q, want hello", got)
+	}
+
+	// Explicit password overrides.
+	host, dev := net.Pipe()
+	t.Cleanup(func() { host.Close(); dev.Close() })
+	link := NewLink(host)
+	go link.Run()
+	pws := fakeLoginCompanion(t, dev, 0, false)
+	app := testApp()
+	app.link = link
+	app.contacts = []contact{{Name: "node", Pub: pub(2), Type: advTypeRepeater}}
+	app.slots[1].target = &target{kind: dmKind, name: "node", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.doLogin(app.slots[1], "sesam")
+	if got := waitPw(t, pws); len(got) != 1 || got[0] != "sesam" {
+		t.Fatalf("explicit password = %q", got)
+	}
+}
+
+// TestLoginResultNotes: the success/fail pushes are noted in the contact's slot,
+// with the permission for success.
+func TestLoginResultNotes(t *testing.T) {
+	run := func(perms byte, fail bool, want string) {
+		host, dev := net.Pipe()
+		defer func() { host.Close(); dev.Close() }()
+		link := NewLink(host)
+		go link.Run()
+		fakeLoginCompanion(t, dev, perms, fail)
+		app := testApp()
+		app.link = link
+		app.contacts = []contact{{Name: "rep", Pub: pub(2), Type: advTypeRepeater}}
+		app.slots[1].target = &target{kind: dmKind, name: "rep", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+		app.cur = 1
+
+		app.handlePush(companion.Response{
+			Code: companion.PushLoginSuccess,
+			Data: companion.PushLoginSuccessResponse{PubKeyPrefix: [6]byte{2, 2, 2, 2, 2, 2}, Permissions: perms, HasServerInfo: true},
+		})
+		if fail {
+			app.handlePush(companion.Response{
+				Code: companion.PushLoginFail,
+				Data: companion.PushLoginFailResponse{PubKeyPrefix: [6]byte{2, 2, 2, 2, 2, 2}},
+			})
+		}
+		got := strings.Join(app.slots[1].texts(), "|")
+		if !strings.Contains(got, want) {
+			t.Errorf("perms=%d fail=%v: slot = %q, want %q", perms, fail, got, want)
+		}
+	}
+	run(0, false, "login OK")
+	run(3, false, "login OK")
+	run(0, true, "login failed")
+}
+
+// TestLoginOnlyRepeatersRooms: login on a companion/sensor warns and sends
+// nothing.
+func TestLoginOnlyRepeatersRooms(t *testing.T) {
+	host, dev := net.Pipe()
+	defer func() { host.Close(); dev.Close() }()
+	link := NewLink(host)
+	go link.Run()
+	pws := fakeLoginCompanion(t, dev, 0, false)
+	app := testApp()
+	app.link = link
+	app.contacts = []contact{{Name: "chat", Pub: pub(3), Type: advTypeChat}}
+	app.slots[1].target = &target{kind: dmKind, name: "chat", prefix: [6]byte{3, 3, 3, 3, 3, 3}}
+	app.doLogin(app.slots[1], "")
+	select {
+	case p := <-pws:
+		t.Fatalf("companion login sent: %q", p)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if !strings.Contains(strings.Join(app.slots[0].texts(), "|"), "login only for repeaters and rooms") {
+		t.Fatalf("no warning in control slot")
+	}
+}
+
+// TestRequestEchoGoesToSlot: request mode echoes the canonical request name
+// ("!logout", not "!x") in the slot where it was typed, not in control. The
+// slot is not a DM target, so the handler warns without touching the link.
+func TestRequestEchoGoesToSlot(t *testing.T) {
+	app := testApp()
+	app.self = "me"
+	app.slots[1].target = &target{kind: statusKind, name: "rpt"}
+	app.slots[1].target.mode = modeRequest
+	app.cur = 1
+	app.input = []rune("x")
+	app.curPos = 1
+	app.submit()
+
+	got := app.slots[1].texts()
+	if len(got) != 1 || !strings.HasSuffix(got[0], " me !logout") {
+		t.Fatalf("slot = %q, want canonical echo", got)
+	}
+	if len(got[0]) < 10 || got[0][8] != ' ' || got[0][2] != ':' || got[0][5] != ':' {
+		t.Fatalf("line %q lacks HH:MM:SS + space", got[0])
+	}
+	for _, ln := range app.slots[0].texts() {
+		if strings.Contains(ln, "!logout") {
+			t.Fatalf("control must not get the request echo: %q", app.slots[0].texts())
+		}
+	}
+
+	// Full names work too, and an unknown token echoes as typed and warns.
+	app.slots[1].lines = nil
+	app.input = []rune("login sesam")
+	app.curPos = len(app.input)
+	app.submit()
+	if got := app.slots[1].texts(); len(got) != 1 || !strings.HasSuffix(got[0], " me !login sesam") {
+		t.Fatalf("full-name echo = %q", app.slots[1].texts())
+	}
+
+	app.input = []rune("zz")
+	app.curPos = 2
+	app.submit()
+	if got := app.slots[1].texts(); !strings.HasSuffix(got[len(got)-1], " me !zz") {
+		t.Fatalf("unknown echo = %q", got[len(got)-1])
+	}
+}
+
+// fakeSentCompanion answers every request with RESP_SENT and records commands.
+func fakeSentCompanion(t *testing.T, dev net.Conn) chan []byte {
+	t.Helper()
+	cmds := make(chan []byte, 8)
+	go func() {
+		parser := companion.NewFrameParser()
+		buf := make([]byte, 512)
+		for {
+			n, err := dev.Read(buf)
+			if err != nil {
+				return
+			}
+			for _, f := range parser.Feed(buf[:n]) {
+				if len(f.Data) == 0 {
+					continue
+				}
+				cmds <- append([]byte(nil), f.Data...)
+				switch f.Data[0] {
+				case companion.CmdLogout, companion.CmdAddUpdateContact, companion.CmdResetPath:
+					dev.Write(mustFrame(companion.FrameTypeIncoming, []byte{companion.RespOk}))
+					continue
+				case companion.CmdGetContactByKey:
+					cr := companion.ContactResponse{Type: advTypeRepeater, AdvertName: "rpt", OutPathLen: outPathUnknown}
+					copy(cr.PublicKey[:], f.Data[1:33])
+					dev.Write(mustFrame(companion.FrameTypeIncoming, cr.ToBytes()))
+					continue
+				}
+				tag := []byte{0, 0, 0, 0}
+				switch f.Data[0] {
+				case companion.CmdSendBinaryReq:
+					tag = []byte{0x78, 0x56, 0x34, 0x12}
+				case companion.CmdSendAnonReq:
+					tag = []byte{0xef, 0xcd, 0xab, 0x89}
+				}
+				sent := append([]byte{companion.RespSent, 0}, tag...)
+				sent = append(sent, 0, 0, 0, 0)
+				dev.Write(mustFrame(companion.FrameTypeIncoming, sent))
+			}
+		}
+	}()
+	return cmds
+}
+
+// TestStatusTelemetrySends: s/t send the companion status/telemetry request
+// commands with the contact's full public key.
+func TestStatusTelemetrySends(t *testing.T) {
+	host, dev := net.Pipe()
+	t.Cleanup(func() { host.Close(); dev.Close() })
+	link := NewLink(host)
+	go link.Run()
+	cmds := fakeSentCompanion(t, dev)
+	app := testApp()
+	app.link = link
+	app.self = "me"
+	key := pub(9)
+	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
+	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	app.slots[1].target.mode = modeRequest
+	app.cur = 1
+
+	app.input = []rune("s")
+	app.curPos = 1
+	app.submit()
+	select {
+	case cmd := <-cmds:
+		if cmd[0] != companion.CmdSendStatusReq || len(cmd) != 33 || string(cmd[1:]) != string(key[:]) {
+			t.Fatalf("status command = %x", cmd)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no status command sent")
+	}
+	runUpdates(t, app)
+
+	app.input = []rune("t")
+	app.curPos = 1
+	app.submit()
+	select {
+	case cmd := <-cmds:
+		if cmd[0] != companion.CmdSendTelemetryReq || len(cmd) != 36 || string(cmd[4:]) != string(key[:]) {
+			t.Fatalf("telemetry command = %x", cmd)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no telemetry command sent")
+	}
+	runUpdates(t, app)
+}
+
+// TestStatusTelemetryReplies: status pushes decode into "name value" lines in
+// firmware field order; telemetry decodes into sorted "channelN type value"
+// lines; both appear in the contact slot without the words status/telemetry.
+// Malformed payloads fall back to raw hex.
+func TestStatusTelemetryReplies(t *testing.T) {
+	app := testApp()
+	key := pub(9)
+	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
+	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	app.cur = 1
+	prefix := [6]byte{9, 9, 9, 9, 9, 9}
+
+	stats := meshcore.BuildRepeaterStats(meshcore.RepeaterStats{
+		CommonStats: meshcore.CommonStats{
+			BattMilliVolts: 4100, TxQueueLen: 2, NoiseFloor: -95, LastRSSI: -80,
+			PacketsRecv: 100, PacketsSent: 200, AirTimeSecs: 300, UpTimeSecs: 400,
+			SentFlood: 1, SentDirect: 2, RecvFlood: 3, RecvDirect: 4,
+			ErrEvents: 5, LastSNR: -20, DirectDups: 6, FloodDups: 7,
+		},
+		RxAirTimeSecs: 800, RecvErrors: 9,
+	})
+	lines := app.statusLines(prefix, stats)
+	wantStatus := []string{
+		"batt_mv 4100", "tx_queue 2", "noise_floor -95", "last_rssi -80",
+		"packets_recv 100", "packets_sent 200", "air_s 300", "up_s 400",
+		"sent_flood 1", "sent_direct 2", "recv_flood 3", "recv_direct 4",
+		"err_events 5", "last_snr -5", "direct_dups 6", "flood_dups 7",
+		"rx_air_s 800", "rx_errors 9",
+	}
+	if strings.Join(lines, "|") != strings.Join(wantStatus, "|") {
+		t.Fatalf("status lines = %q, want firmware order %q", lines, wantStatus)
+	}
+	// LPP telemetry is sorted because the payload order is not deterministic.
+	tlines := telemetryLines([]byte{1, meshcore.LPPVoltage, 0x01, 0x9a, 1, meshcore.LPPTemperature, 0x00, 0xd7})
+	wantTL := []string{"channel1 temperature 21.5", "channel1 voltage 4.1"}
+	if strings.Join(tlines, "|") != strings.Join(wantTL, "|") {
+		t.Fatalf("telemetry lines = %q, want sorted %q", tlines, wantTL)
+	}
+	// Room stats follow the same common order and end with posted fields.
+	app.contacts[0].Type = advTypeRoom
+	room := meshcore.BuildRoomStats(meshcore.RoomStats{
+		CommonStats: meshcore.CommonStats{BattMilliVolts: 4100},
+		Posted:      11, PostPushes: 12,
+	})
+	rLines := app.statusLines(prefix, room)
+	if tail := strings.Join(rLines[len(rLines)-2:], "|"); tail != "posted 11|post_pushes 12" {
+		t.Fatalf("room status tail = %q, want posted 11|post_pushes 12", tail)
+	}
+	app.contacts[0].Type = advTypeRepeater
+
+	app.handlePush(companion.Response{
+		Code: companion.PushStatusResponse,
+		Data: companion.PushStatusResp{PubKeyPrefix: prefix, StatusData: stats},
+	})
+	app.handlePush(companion.Response{
+		Code: companion.PushTelemetryResponse,
+		Data: companion.PushTelemetryResp{PubKeyPrefix: prefix,
+			LPPData: []byte{1, meshcore.LPPTemperature, 0x00, 0xd7, 1, meshcore.LPPVoltage, 0x01, 0x9a}},
+	})
+	got := strings.Join(app.slots[1].texts(), "|")
+	if strings.Contains(got, " status ") || strings.Contains(got, " telemetry ") {
+		t.Fatalf("reply must not contain status/telemetry words: %q", got)
+	}
+	for _, want := range []string{
+		` rpt air_s 300`, ` rpt batt_mv 4100`, ` rpt channel1 temperature 21.5`,
+		` rpt channel1 voltage 4.1`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("slot = %q, want %q", got, want)
+		}
+	}
+
+	// Malformed payloads keep the raw hex fallback, still without labels.
+	app.slots[1].lines = nil
+	if got := app.statusLines(prefix, []byte{1, 2, 3}); len(got) != 1 || got[0] != "010203" {
+		t.Fatalf("status fallback = %q", got)
+	}
+	if got := telemetryLines([]byte{1, 0xff, 0}); len(got) != 1 || got[0] != "01FF00" {
+		t.Fatalf("telemetry fallback = %q", got)
+	}
+	app.handlePush(companion.Response{
+		Code: companion.PushStatusResponse,
+		Data: companion.PushStatusResp{PubKeyPrefix: prefix, StatusData: []byte{1, 2, 3}},
+	})
+	app.handlePush(companion.Response{
+		Code: companion.PushTelemetryResponse,
+		Data: companion.PushTelemetryResp{PubKeyPrefix: prefix, LPPData: []byte{1, 0xff, 0}},
+	})
+	got = strings.Join(app.slots[1].texts(), "|")
+	for _, want := range []string{" rpt 010203", " rpt 01FF00"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("fallback slot = %q, want %q", got, want)
+		}
+	}
+}
+
+// TestAnonFloodDoesNotClearPath: anon requests (owner/regions/clock) can
+// report IsFlood on older/custom firmware even when the contact path is known;
+// they must not clear the path mirror.
+func TestAnonFloodDoesNotClearPath(t *testing.T) {
+	host, dev := net.Pipe()
+	t.Cleanup(func() { host.Close(); dev.Close() })
+	link := NewLink(host)
+	go link.Run()
+	go func() {
+		parser := companion.NewFrameParser()
+		buf := make([]byte, 512)
+		for {
+			n, err := dev.Read(buf)
+			if err != nil {
+				return
+			}
+			for _, f := range parser.Feed(buf[:n]) {
+				if len(f.Data) == 0 || f.Data[0] != companion.CmdSendAnonReq {
+					continue
+				}
+				p := []byte{companion.RespSent, 1, 1, 2, 3, 4, 0, 0, 0, 0}
+				dev.Write(mustFrame(companion.FrameTypeIncoming, p))
+			}
+		}
+	}()
+	app := testApp()
+	app.link = link
+	app.self = "me"
+	key := pub(9)
+	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater,
+		OutPathKnown: true, OutPathLen: 0}}
+	prefix := [6]byte{9, 9, 9, 9, 9, 9}
+	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: prefix}
+	app.slots[1].target.mode = modeRequest
+	app.cur = 1
+
+	app.input = []rune("o")
+	app.curPos = 1
+	app.submit()
+	runUpdates(t, app)
+	if got := app.contacts[0].pathString(); got != "0HOP" {
+		t.Fatalf("path = %q, want 0HOP kept after anon flood SENT", got)
+	}
+	if got := app.promptInfo(app.slots[1]); got != "0HOP" {
+		t.Fatalf("prompt path = %q, want 0HOP", got)
+	}
+}
+
+// TestInfoRequest: !info (i) prints the locally stored contact fields.
+func TestInfoRequest(t *testing.T) {
+	app := testApp()
+	app.self = "me"
+	c := contact{
+		Name: "bob", Pub: pub(0xab), Type: advTypeRepeater,
+		Flags:        contactFlagFavourite,
+		OutPathKnown: true, OutPathLen: meshcore.MakePathLen(2, 1),
+		OutPath:    []byte{0xde, 0xad},
+		LastAdvert: 1700000000, Latitude: 59437000, Longitude: 24753000,
+		LastModified: 1700000100,
+	}
+	app.contacts = []contact{c}
+	app.manualDMs = map[[32]byte]bool{c.Pub: true}
+	prefix := c.prefix6()
+	app.slots[1].target = &target{kind: dmKind, name: "bob", prefix: prefix}
+	app.slots[1].target.mode = modeRequest
+	app.cur = 1
+
+	app.input = []rune("i")
+	app.curPos = 1
+	app.submit()
+	texts := app.slots[1].texts()
+	want := []string{
+		" me !info",
+		" bob public_key " + strings.Repeat("AB", 32),
+		" bob type R (2)",
+		" bob flags 1",
+		" bob favourite yes",
+		" bob manual yes",
+		" bob path DEAD",
+		" bob path_len 65",
+		" bob last_advert " + fmtUnix(1700000000),
+		" bob lat 59.437000",
+		" bob lon 24.753000",
+		" bob last_mod " + fmtUnix(1700000100),
+	}
+	if len(texts) != len(want) {
+		t.Fatalf("info lines = %q, want %q", texts, want)
+	}
+	for i := range want {
+		if !strings.HasSuffix(texts[i], want[i]) {
+			t.Errorf("line %d = %q, want suffix %q", i, texts[i], want[i])
+		}
+	}
+}
+
+// TestPathAdvert: p advert fetches the cached advert path and writes it like a
+// manual path change.
+func TestPathAdvert(t *testing.T) {
+	host, dev := net.Pipe()
+	t.Cleanup(func() { host.Close(); dev.Close() })
+	link := NewLink(host)
+	go link.Run()
+	cmds := make(chan []byte, 8)
+	replyContact := contactPathFrame(t, 2, "rpt", nil, outPathUnknown)
+	ap := companion.AdvertPathResponse{
+		RecvTimestamp: 1700000000,
+		PathLen:       meshcore.MakePathLen(3, 1),
+		Path:          []byte{0xfb, 0x7c, 0xb6},
+	}
+	go func() {
+		parser := companion.NewFrameParser()
+		buf := make([]byte, 512)
+		for {
+			n, err := dev.Read(buf)
+			if err != nil {
+				return
+			}
+			for _, f := range parser.Feed(buf[:n]) {
+				if len(f.Data) == 0 {
+					continue
+				}
+				cmds <- append([]byte(nil), f.Data...)
+				switch f.Data[0] {
+				case companion.CmdGetAdvertPath:
+					dev.Write(mustFrame(companion.FrameTypeIncoming, ap.ToBytes()))
+				case companion.CmdGetContactByKey:
+					dev.Write(replyContact)
+				case companion.CmdAddUpdateContact:
+					dev.Write(mustFrame(companion.FrameTypeIncoming, []byte{companion.RespOk}))
+				}
+			}
+		}
+	}()
+	app := testApp()
+	app.link = link
+	app.self = "me"
+	key := pub(2)
+	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
+	prefix := [6]byte{2, 2, 2, 2, 2, 2}
+	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: prefix}
+	app.slots[1].target.mode = modeRequest
+	app.cur = 1
+
+	app.input = []rune("p advert")
+	app.curPos = len(app.input)
+	app.submit()
+	if c := <-cmds; c[0] != companion.CmdGetAdvertPath || string(c[2:34]) != string(key[:]) {
+		t.Fatalf("advert command = %x", c)
+	}
+	if c := <-cmds; c[0] != companion.CmdGetContactByKey {
+		t.Fatalf("apply cmd 1 = %x", c)
+	}
+	upd := <-cmds
+	if upd[0] != companion.CmdAddUpdateContact || upd[35] != meshcore.MakePathLen(3, 1) ||
+		string(upd[36:39]) != string([]byte{0xfb, 0x7c, 0xb6}) {
+		t.Fatalf("apply command = %x", upd)
+	}
+	runUpdates(t, app)
+	if got := app.contacts[0].pathString(); got != "FB7CB6" {
+		t.Fatalf("local path = %q, want FB7CB6", got)
+	}
+	got := app.slots[1].texts()
+	if last := got[len(got)-1]; !strings.HasSuffix(last, " rpt path set from FLOOD to FB7CB6") {
+		t.Fatalf("slot = %q", got)
+	}
+}
+
+// TestPathDiscoveryZeroHopCanonical: a zero-hop discovery reply with a
+// nonzero hash-width tag (e.g. 0x80 for 3-byte hops) is written to the
+// companion as canonical path length 0.
+func TestPathDiscoveryZeroHopCanonical(t *testing.T) {
+	host, dev := net.Pipe()
+	t.Cleanup(func() { host.Close(); dev.Close() })
+	link := NewLink(host)
+	go link.Run()
+	cmds := fakeSentCompanion(t, dev)
+	app := testApp()
+	app.link = link
+	app.self = "me"
+	key := pub(9)
+	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
+	prefix := [6]byte{9, 9, 9, 9, 9, 9}
+	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: prefix}
+	app.slots[1].target.mode = modeRequest
+	app.cur = 1
+
+	app.input = []rune("p")
+	app.curPos = 1
+	app.submit()
+	<-cmds
+	runUpdates(t, app)
+	app.handlePush(companion.Response{
+		Code: companion.PushPathDiscoveryResponse,
+		Data: companion.PushPathDiscoveryResp{
+			PubKeyPrefix: prefix,
+			OutPathLen:   meshcore.MakePathLen(3, 0),
+			InPathLen:    meshcore.MakePathLen(3, 1),
+			InPath:       []byte{0xfb, 0x7c, 0xb6},
+		},
+	})
+	<-cmds // GetContactByKey
+	upd := <-cmds
+	if upd[0] != companion.CmdAddUpdateContact || upd[35] != 0 {
+		t.Fatalf("apply command = %x (path len byte %d), want canonical 0", upd, upd[35])
+	}
+	runUpdates(t, app)
+	if got := app.contacts[0].OutPathLen; got != 0 {
+		t.Fatalf("local OutPathLen = %d, want 0", got)
+	}
+	if got := app.promptInfo(app.slots[1]); got != "0HOP" {
+		t.Fatalf("prompt path = %q, want 0HOP", got)
+	}
+	got := strings.Join(app.slots[1].texts(), "|")
+	for _, want := range []string{"received via 0HOP", "replied via FB7CB6", "path set from FLOOD to 0HOP"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("slot = %q, want %q", got, want)
+		}
+	}
+}
+
+// TestRemainingRequestVerbsSend: x, a, n, r, o, c, m, d send the right companion
+// commands and payload layouts; logout shows its direct OK reply.
+func TestRemainingRequestVerbsSend(t *testing.T) {
+	host, dev := net.Pipe()
+	t.Cleanup(func() { host.Close(); dev.Close() })
+	link := NewLink(host)
+	go link.Run()
+	cmds := fakeSentCompanion(t, dev)
+	app := testApp()
+	app.link = link
+	app.self = "me"
+	key := pub(9)
+	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater,
+		OutPathKnown: true, OutPathLen: meshcore.MakePathLen(2, 2),
+		OutPath: []byte{0xaa, 0xbb, 0xcc, 0xdd}}}
+	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	app.slots[1].target.mode = modeRequest
+	app.cur = 1
+
+	run := func(letter string) []byte {
+		t.Helper()
+		app.input = []rune(letter)
+		app.curPos = 1
+		app.submit()
+		select {
+		case cmd := <-cmds:
+			return cmd
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s: no command", letter)
+			return nil
+		}
+	}
+
+	c := run("x")
+	if c[0] != companion.CmdLogout || string(c[1:]) != string(key[:]) {
+		t.Fatalf("logout command = %x", c)
+	}
+	runUpdates(t, app)
+	if got := app.slots[1].texts(); !strings.HasSuffix(got[len(got)-1], " rpt logout OK") {
+		t.Fatalf("logout result = %q", got)
+	}
+
+	c = run("a")
+	if c[0] != companion.CmdSendBinaryReq || string(c[1:33]) != string(key[:]) ||
+		len(c) != 33+9 || c[33] != 0x05 {
+		t.Fatalf("acl command = %x", c)
+	}
+	runUpdates(t, app)
+
+	c = run("n")
+	if c[0] != companion.CmdSendBinaryReq || len(c) != 33+11 || c[33] != 0x06 ||
+		c[34] != 0 || c[35] != 255 {
+		t.Fatalf("neighbours command = %x", c)
+	}
+	runUpdates(t, app)
+
+	c = run("m 60 10")
+	if c[0] != companion.CmdSendBinaryReq || len(c) != 33+11 || c[33] != 0x04 ||
+		binary.LittleEndian.Uint32(c[34:38]) != 60 || binary.LittleEndian.Uint32(c[38:42]) != 10 {
+		t.Fatalf("mma command = %x", c)
+	}
+	runUpdates(t, app)
+
+	for letter, typ := range map[string]byte{"r": 0x01, "o": 0x02, "c": 0x03} {
+		c = run(letter)
+		if c[0] != companion.CmdSendAnonReq || string(c[1:33]) != string(key[:]) ||
+			len(c) != 33+6 || c[33] != typ || c[34] != meshcore.MakePathLen(2, 2) ||
+			string(c[35:39]) != string([]byte{0xcc, 0xdd, 0xaa, 0xbb}) {
+			t.Fatalf("%s command = %x", letter, c)
+		}
+		runUpdates(t, app)
+	}
+
+	c = run("d")
+	if c[0] != companion.CmdSendPathDiscoveryReq || len(c) != 34 || c[1] != 0 ||
+		string(c[2:34]) != string(key[:]) {
+		t.Fatalf("discover command = %x", c)
+	}
+	runUpdates(t, app)
+}
+
+// TestBinaryAndDiscoveryReplies: binary/anon pushes are parsed into readable
+// lines (ACL roles, neighbours, regions, owner, clock, mma), path discovery
+// renders formatted paths, malformed payloads fall back to hex and early replies
+// are buffered.
+func TestBinaryAndDiscoveryReplies(t *testing.T) {
+	app := testApp()
+	app.contacts = []contact{{Name: "rpt", Pub: pub(9), Type: advTypeRepeater}}
+	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	app.cur = 1
+	prefix := [6]byte{9, 9, 9, 9, 9, 9}
+	app.pendingReqs = map[uint32]pendingRequest{
+		1: {prefix: prefix, label: "acl"},
+		2: {prefix: prefix, label: "neighbours"},
+		3: {prefix: prefix, label: "regions"},
+		4: {prefix: prefix, label: "owner"},
+		5: {prefix: prefix, label: "clock"},
+		6: {prefix: prefix, label: "mma"},
+		7: {prefix: prefix, label: "acl"}, // malformed fallback
+	}
+	acl := meshcore.BuildAccessListReply([]meshcore.ACLEntry{
+		{Prefix: [6]byte{1, 1, 1, 1, 1, 1}, Permissions: meshcore.PermACLAdmin},
+		{Prefix: [6]byte{2, 2, 2, 2, 2, 2}, Permissions: meshcore.PermACLReadOnly | meshcore.PermRecvAlertsLo},
+	})
+	neigh := meshcore.BuildNeighboursReply(meshcore.NeighboursReply{Total: 2, Neighbours: []meshcore.Neighbour{
+		{Prefix: []byte{0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa}, HeardSecsAgo: 123, SNR: -20},
+		{Prefix: []byte{0xbb, 0xbb, 0xbb, 0xbb, 0xbb, 0xbb}, HeardSecsAgo: 5, SNR: 8},
+	}})
+	regions := meshcore.BuildAnonRegionsReply(meshcore.AnonRegionsReply{Clock: 1700, Regions: []string{"*", "tartu"}})
+	owner := meshcore.BuildAnonOwnerReply(meshcore.AnonOwnerReply{Clock: 99, Name: "node", Owner: "second\nfirst"})
+	clock := meshcore.BuildAnonBasicReply(meshcore.AnonBasicReply{Clock: 123, Features: 0x81})
+	mma := meshcore.BuildAvgMinMaxReply(meshcore.AvgMinMaxReply{Clock: 55, Series: []meshcore.AvgMinMax{
+		{Channel: 1, Type: meshcore.LPPTemperature, Min: 10, Max: 20, Avg: 15},
+	}})
+	for tag, data := range map[uint32][]byte{
+		1: acl, 2: neigh, 3: regions, 4: owner, 5: clock, 6: mma, 7: {0x01, 0x02, 0x03},
+	} {
+		app.handlePush(companion.Response{
+			Code: companion.PushBinaryResponse,
+			Data: companion.PushBinaryResp{Tag: tag, ResponseData: data},
+		})
+	}
+	app.handlePush(companion.Response{
+		Code: companion.PushPathDiscoveryResponse,
+		Data: companion.PushPathDiscoveryResp{
+			PubKeyPrefix: prefix,
+			OutPathLen:   meshcore.MakePathLen(2, 2),
+			OutPath:      []byte{0xaa, 0xbb, 0xcc, 0xdd},
+			InPathLen:    meshcore.MakePathLen(1, 2),
+			InPath:       []byte{0x11, 0x22},
+		},
+	})
+	got := strings.Join(app.slots[1].texts(), "|")
+	for _, want := range []string{
+		" rpt 010101010101 admin",
+		" rpt 020202020202 read-only alerts_lo",
+		" rpt AAAAAAAAAAAA heard=123s snr=-5dB",
+		" rpt BBBBBBBBBBBB heard=5s snr=2dB",
+		" rpt total 2",
+		" rpt *", " rpt tartu",
+		" rpt second", " rpt first",
+		" rpt features bridge-uart,disabled",
+		" rpt channel1 temperature min=10 max=20 avg=15",
+		" rpt 010203", // malformed ACL falls back to hex
+		" rpt received via AABB,CCDD", " rpt replied via 11,22",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("slot = %q, want %q", got, want)
+		}
+	}
+	for _, unwanted := range []string{" rpt clock 1700", " rpt clock 99", " rpt region ", " rpt name node", " rpt owner "} {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("slot = %q, must not contain %q", got, unwanted)
+		}
+	}
+	if a, b := strings.Index(got, " rpt second"), strings.Index(got, " rpt first"); a < 0 || b < 0 || a > b {
+		t.Errorf("multiline owner values lost order: %q", got)
+	}
+	// An early binary reply (unknown tag) is buffered.
+	app.handlePush(companion.Response{
+		Code: companion.PushBinaryResponse,
+		Data: companion.PushBinaryResp{Tag: 99, ResponseData: []byte{0xde, 0xad}},
+	})
+	if string(app.earlyReqs[99]) != string([]byte{0xde, 0xad}) {
+		t.Fatalf("early reply = %x", app.earlyReqs[99])
+	}
+}
+
+// TestAnonRequestReplyPath: the ANON_REQ body carries the reversed contact
+// out-path (hop order reversed, same hash size); unknown path requests zero-hop
+// direct replies.
+func TestAnonRequestReplyPath(t *testing.T) {
+	c := contact{OutPathKnown: true, OutPathLen: meshcore.MakePathLen(2, 2),
+		OutPath: []byte{0xaa, 0xbb, 0xcc, 0xdd}}
+	got, err := anonRequestData(c, meshcore.AnonReqTypeOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append([]byte{meshcore.AnonReqTypeOwner, meshcore.MakePathLen(2, 2)}, 0xcc, 0xdd, 0xaa, 0xbb)
+	if string(got) != string(want) {
+		t.Fatalf("anon body = %x, want %x", got, want)
+	}
+	c.OutPathKnown = false
+	got, err = anonRequestData(c, meshcore.AnonReqTypeOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string([]byte{meshcore.AnonReqTypeOwner, 0}) {
+		t.Fatalf("unknown-path anon body = %x", got)
+	}
+}
+
+// TestPathCommands: p reset / p 0 / p hops write the companion contact path and
+// update the local mirror and slot output; bad path strings are refused.
+func TestPathCommands(t *testing.T) {
+	host, dev := net.Pipe()
+	t.Cleanup(func() { host.Close(); dev.Close() })
+	link := NewLink(host)
+	go link.Run()
+	cmds := fakeSentCompanion(t, dev)
+	app := testApp()
+	app.link = link
+	app.self = "me"
+	key := pub(9)
+	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
+	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	app.slots[1].target.mode = modeRequest
+	app.cur = 1
+
+	submit := func(text string) {
+		app.input = []rune(text)
+		app.curPos = len(app.input)
+		app.submit()
+	}
+	next := func() []byte {
+		t.Helper()
+		select {
+		case c := <-cmds:
+			return c
+		case <-time.After(2 * time.Second):
+			t.Fatal("no command")
+			return nil
+		}
+	}
+
+	// Explicit 2-byte hops.
+	submit("p aabb,ccdd")
+	if c := next(); c[0] != companion.CmdGetContactByKey {
+		t.Fatalf("first command = %x, want GetContactByKey", c)
+	}
+	upd := next()
+	if upd[0] != companion.CmdAddUpdateContact || upd[35] != meshcore.MakePathLen(2, 2) ||
+		string(upd[36:40]) != string([]byte{0xaa, 0xbb, 0xcc, 0xdd}) {
+		t.Fatalf("setpath command = %x", upd)
+	}
+	runUpdates(t, app)
+	if got := app.contacts[0].pathString(); got != "AABB,CCDD" {
+		t.Fatalf("local path = %q", got)
+	}
+	if got := app.slots[1].texts(); !strings.HasSuffix(got[len(got)-1], " rpt path set from FLOOD to AABB,CCDD") {
+		t.Fatalf("slot = %q", got)
+	}
+
+	// Zero-hop.
+	submit("p 0")
+	next()
+	upd = next()
+	if upd[0] != companion.CmdAddUpdateContact || upd[35] != 0 || upd[36] != 0 {
+		t.Fatalf("zerohop command = %x", upd)
+	}
+	runUpdates(t, app)
+	if got := app.contacts[0].pathString(); got != "0HOP" {
+		t.Fatalf("local path = %q", got)
+	}
+	if got := app.slots[1].texts(); !strings.HasSuffix(got[len(got)-1], " rpt path set from AABB,CCDD to 0HOP") {
+		t.Fatalf("slot = %q", got)
+	}
+
+	// Reset to flood.
+	submit("p reset")
+	c := next()
+	if c[0] != companion.CmdResetPath {
+		t.Fatalf("reset command = %x", c)
+	}
+	runUpdates(t, app)
+	if got := app.contacts[0].pathString(); got != "FLOOD" {
+		t.Fatalf("local path = %q", got)
+	}
+	if got := app.slots[1].texts(); !strings.HasSuffix(got[len(got)-1], " rpt path set from 0HOP to FLOOD") {
+		t.Fatalf("slot = %q", got)
+	}
+
+	// Invalid path: warning, no command.
+	submit("p wxyz")
+	select {
+	case c := <-cmds:
+		t.Fatalf("invalid path sent command %x", c)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if got := strings.Join(app.slots[0].texts(), "|"); !strings.Contains(got, "path: bad hex hop") {
+		t.Fatalf("control = %q, want bad hex warning", got)
+	}
+}
+
+// TestPathDiscoveryApplies: bare p runs discovery and applies the received-via
+// (out) path to the contact, displaying received/replied lines.
+func TestPathDiscoveryApplies(t *testing.T) {
+	host, dev := net.Pipe()
+	t.Cleanup(func() { host.Close(); dev.Close() })
+	link := NewLink(host)
+	go link.Run()
+	cmds := fakeSentCompanion(t, dev)
+	app := testApp()
+	app.link = link
+	app.self = "me"
+	key := pub(9)
+	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
+	prefix := [6]byte{9, 9, 9, 9, 9, 9}
+	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: prefix}
+	app.slots[1].target.mode = modeRequest
+	app.cur = 1
+
+	app.input = []rune("p")
+	app.curPos = 1
+	app.submit()
+	select {
+	case c := <-cmds:
+		if c[0] != companion.CmdSendPathDiscoveryReq {
+			t.Fatalf("command = %x, want discovery", c)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no discovery command")
+	}
+	runUpdates(t, app) // drain the "path discovery sent" debug post
+	app.handlePush(companion.Response{
+		Code: companion.PushPathDiscoveryResponse,
+		Data: companion.PushPathDiscoveryResp{
+			PubKeyPrefix: prefix,
+			OutPathLen:   meshcore.MakePathLen(2, 2),
+			OutPath:      []byte{0xaa, 0xbb, 0xcc, 0xdd},
+			InPathLen:    meshcore.MakePathLen(1, 1),
+			InPath:       []byte{0xee},
+		},
+	})
+	// Applying the discovered path does GetContactByKey + AddUpdateContact.
+	select {
+	case c := <-cmds:
+		if c[0] != companion.CmdGetContactByKey {
+			t.Fatalf("apply cmd 1 = %x", c)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no GetContactByKey for discovery apply")
+	}
+	upd := <-cmds
+	if upd[0] != companion.CmdAddUpdateContact || upd[35] != meshcore.MakePathLen(2, 2) ||
+		string(upd[36:40]) != string([]byte{0xaa, 0xbb, 0xcc, 0xdd}) {
+		t.Fatalf("apply command = %x", upd)
+	}
+	runUpdates(t, app)
+	if got := app.contacts[0].pathString(); got != "AABB,CCDD" {
+		t.Fatalf("local path = %q", got)
+	}
+	got := strings.Join(app.slots[1].texts(), "|")
+	for _, want := range []string{"received via AABB,CCDD", "replied via EE", "path set from FLOOD to AABB,CCDD"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("slot = %q, want %q", got, want)
+		}
+	}
+}

@@ -1,0 +1,31 @@
+package main
+
+import "testing"
+
+func TestClassifyTransport(t *testing.T) {
+	cases := []struct {
+		arg  string
+		want transportKind
+	}{
+		{"/dev/ttyACM0", transportSerial},
+		{"/dev/ttyUSB1", transportSerial},
+		{"COM7", transportSerial},
+		{"serial-tty", transportSerial}, // heuristic: anything tty-ish
+		{"aa:bb:cc:dd:ee:ff", transportBLE},
+		{"192.168.1.50", transportTCP},
+		{"192.168.1.50:5001", transportTCP},
+		{"broker.example", transportTCP},
+	}
+	for _, c := range cases {
+		if got := classifyTransport(c.arg); got != c.want {
+			t.Errorf("classifyTransport(%q) = %v, want %v", c.arg, got, c.want)
+		}
+	}
+}
+
+// TestOpenTransportBLE: recognised but not implemented.
+func TestOpenTransportBLE(t *testing.T) {
+	if _, err := openTransport("aa:bb:cc:dd:ee:ff"); err == nil {
+		t.Fatal("BLE target must return an error")
+	}
+}

@@ -1,0 +1,116 @@
+// XDG paths: config and state directories, hashed per-slot state file names and
+// atomic file replacement. Nothing here knows about messages or the UI.
+package main
+
+import (
+	"crypto/md5"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// dirs holds the XDG locations mssi uses: configuration under
+// $XDG_CONFIG_HOME/mssi, state (prompt history, later messages) under
+// $XDG_STATE_HOME/mssi.
+type dirs struct {
+	config string
+	state  string
+}
+
+func xdgHome(env, fallback string) string {
+	if v := os.Getenv(env); v != "" && filepath.IsAbs(v) {
+		return v
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "."
+	}
+	return filepath.Join(home, fallback)
+}
+
+func newDirs() dirs {
+	return dirs{
+		config: filepath.Join(xdgHome("XDG_CONFIG_HOME", ".config"), appName),
+		state:  filepath.Join(xdgHome("XDG_STATE_HOME", filepath.Join(".local", "state")), appName),
+	}
+}
+
+func (d dirs) configFile() string { return filepath.Join(d.config, "config") }
+
+// stateFile names one state file after md5(device_pubkey + kind + source).
+// Kind is "prompt" (later "messages"); source is the channel PSK or contact
+// public key in hex. Hashing keeps a directory listing from revealing who the
+// user talks to, and salting with the device public key keeps the state of
+// different companions apart.
+func (d dirs) stateFile(deviceKey, kind, source string) string {
+	sum := md5.Sum([]byte(deviceKey + kind + source))
+	return filepath.Join(d.state, hex.EncodeToString(sum[:]))
+}
+
+// ensure creates the configuration and state directories. State holds prompt
+// text (and later messages), so it is private to the user.
+func (d dirs) ensure() error {
+	if err := os.MkdirAll(d.config, 0o755); err != nil {
+		return err
+	}
+	return os.MkdirAll(d.state, 0o700)
+}
+
+// maxPromptHistory caps the prompt history per slot.
+const maxPromptHistory = 100
+
+// loadHistory reads a prompt history file, one entry per line. A missing or
+// unreadable file is an empty history; a file over the cap is trimmed.
+func loadHistory(path string) []string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, ln := range strings.Split(string(b), "\n") {
+		ln = strings.TrimSuffix(ln, "\r")
+		if ln != "" {
+			out = append(out, ln)
+		}
+	}
+	if len(out) > maxPromptHistory {
+		out = out[len(out)-maxPromptHistory:]
+		_ = writeHistory(path, out)
+	}
+	return out
+}
+
+// writeHistory replaces a prompt history file atomically.
+func writeHistory(path string, entries []string) error {
+	var b strings.Builder
+	for _, e := range entries {
+		b.WriteString(e)
+		b.WriteString("\n")
+	}
+	return writeAtomic(path, []byte(b.String()))
+}
+
+// writeAtomic replaces path with data via a temporary file in the same
+// directory, so a crash cannot leave a half-written state file.
+func writeAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".tmp-")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, path)
+}

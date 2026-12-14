@@ -1,0 +1,175 @@
+package main
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/OwlShack/meshcore-go/companion"
+)
+
+// TestPlanSendScope covers the UI-thread half of the scoped send: the goroutine
+// only applies a precomputed plan.
+func TestPlanSendScope(t *testing.T) {
+	app, _ := scopeTestApp(t)
+
+	// Unscoped channel with a device default: an explicit unscoped override.
+	p := app.planSendScope(0)
+	if !p.set || !p.unscoped || p.label != "" {
+		t.Fatalf("unscoped plan = %+v", p)
+	}
+	// Configured region: key override.
+	p = app.planSendScope(1)
+	if !p.set || p.unscoped || p.label != "#tartu" || p.unresolved {
+		t.Fatalf("region plan = %+v", p)
+	}
+	// Channel already on the device default: no override.
+	p = app.planSendScope(2)
+	if p.set || p.label != "#ee" || p.unresolved {
+		t.Fatalf("default plan = %+v", p)
+	}
+	// A private region without a derivable key must fail, not silently fall back.
+	app.scopes.byChan["KVLT"] = "$secret"
+	p = app.planSendScope(1)
+	if !p.unresolved || p.set {
+		t.Fatalf("unresolved plan = %+v", p)
+	}
+}
+
+// TestSendUnresolvedScopeFails: a "$region" send is refused with a visible
+// error instead of going out with the wrong (device default) scope.
+func TestSendUnresolvedScopeFails(t *testing.T) {
+	app, cmds := scopeTestApp(t)
+	app.scopes.byChan["KVLT"] = "$secret"
+	app.slots[1].target = &target{kind: channelKind, name: "KVLT", chIdx: 1}
+	app.send(1, "hi")
+
+	runUpdates(t, app)
+	last := app.slots[1].lines[len(app.slots[1].lines)-1]
+	if !strings.Contains(last.text, `not sent: scope: cannot resolve "$secret"`) {
+		t.Fatalf("line = %q, want the scope error", last.text)
+	}
+	if n := len(cmds()); n != 0 {
+		t.Fatalf("commands = %d, want none (send refused)", n)
+	}
+}
+
+// TestEchoSurvivesClosedSlot: if the slot is closed while the send is in
+// flight, the echo is kept in a hidden slot (history preserved, no surprise
+// window) instead of landing in an emptied slot.
+func TestEchoSurvivesClosedSlot(t *testing.T) {
+	app, _ := scopeTestApp(t)
+	app.slots[1].target = &target{kind: channelKind, name: "KVLT", chIdx: 1}
+	app.send(1, "hi")
+
+	app.closeSlot(1) // user closes the slot before the echo is posted
+	runUpdates(t, app)
+
+	if app.slots[1].target == nil {
+		t.Fatal("echo was lost with the closed slot")
+	}
+	s := app.slots[1]
+	if s.target.kind != channelKind || s.target.chIdx != 1 {
+		t.Fatalf("echo slot target = %+v", s.target)
+	}
+	if !s.hidden {
+		t.Fatal("re-opened echo slot must not pop up visibly")
+	}
+	if len(s.lines) == 0 || !strings.Contains(s.lines[len(s.lines)-1].text, "hi") {
+		t.Fatalf("echo missing: %q", s.texts())
+	}
+}
+
+// TestSingleDrain: a burst of MSG_WAITING pushes must result in one drain run.
+func TestSingleDrain(t *testing.T) {
+	app, cmds := scopeTestApp(t)
+	for i := 0; i < 5; i++ {
+		app.handlePush(companion.Response{Code: companion.PushMsgWaiting})
+	}
+	waitCommands(t, cmds, 1)
+	deadline := time.After(2 * time.Second)
+	for app.draining {
+		select {
+		case <-app.updates.wake:
+			for _, f := range app.updates.take() {
+				f()
+			}
+		case <-deadline:
+			t.Fatal("drain did not finish")
+		}
+	}
+	n := 0
+	for _, cmd := range cmds() {
+		if len(cmd) > 0 && cmd[0] == companion.CmdSyncNextMessage {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("sync commands = %d, want 1", n)
+	}
+}
+
+// TestBrokerMergesRestoredLine: a broker publication of a message restored from
+// history (foreign or our own) updates that line instead of adding a duplicate.
+func TestBrokerMergesRestoredLine(t *testing.T) {
+	for _, sender := range []string{"bob", "me"} {
+		app, _, _, _ := channelApp(t)
+		app.slots[1].target = &target{kind: channelKind, name: "Public", chIdx: 0}
+		const ts = 4242
+		app.addMsg(1, &message{Timestamp: ts, Sender: sender, Message: "hi"})
+
+		app.observeChannelMessage(mqttObservation{
+			key:      chanKey{ch: 0, ts: ts, sender: sender, text: "hi"},
+			sender:   sender,
+			text:     "hi",
+			observer: strings.Repeat("ab", 32),
+		})
+		app.observeChannelMessage(mqttObservation{
+			key:      chanKey{ch: 0, ts: ts, sender: sender, text: "hi"},
+			sender:   sender,
+			text:     "hi",
+			observer: strings.Repeat("cd", 32),
+		})
+
+		if n := len(app.slots[1].lines); n != 1 {
+			t.Fatalf("%s: %d lines, want 1 (no duplicate)", sender, n)
+		}
+		if obs := app.slots[1].lines[0].msg.Obs; obs != 2 {
+			t.Fatalf("%s: observers = %d, want 2", sender, obs)
+		}
+	}
+}
+
+// TestTrimForgetsLineReferences: when history trimming drops a line, the maps
+// that could mutate it later forget it too.
+func TestTrimForgetsLineReferences(t *testing.T) {
+	app := testApp()
+	app.slots[1].target = &target{kind: channelKind, name: "X", chIdx: 0}
+
+	first := app.addMsg(1, &message{Timestamp: 1, Sender: "me", Message: "first"})
+	key := chanKey{ch: 0, ts: 1, sender: "me", text: "first"}
+	app.trackSent(key, first)
+	app.chanMeta = make(map[chanKey]*chanRec)
+	app.chanMeta[key] = &chanRec{line: first}
+	if app.pendingAck == nil {
+		app.pendingAck = make(map[uint32]*line)
+	}
+	app.pendingAck[7] = first
+
+	for i := 0; i < maxMessageHistory; i++ {
+		app.addMsg(1, &message{Timestamp: uint32(i + 2), Sender: "me", Message: "m"})
+	}
+
+	if _, ok := app.sentChan[key]; ok {
+		t.Error("sentChan still references a trimmed line")
+	}
+	if _, ok := app.chanMeta[key]; ok {
+		t.Error("chanMeta still references a trimmed line")
+	}
+	if _, ok := app.pendingAck[7]; ok {
+		t.Error("pendingAck still references a trimmed line")
+	}
+	if n := len(app.slots[1].lines); n != maxMessageHistory {
+		t.Fatalf("lines = %d, want %d", n, maxMessageHistory)
+	}
+}

@@ -1,0 +1,364 @@
+package main
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/OwlShack/meshcore-go"
+	"github.com/OwlShack/meshcore-go/companion"
+)
+
+// TestMQTTEnvOverride: MSSI_MQTT overrides the config mqtt address; when
+// unset, the config value is used.
+func TestMQTTEnvOverride(t *testing.T) {
+	app := testApp()
+	app.scopes = &scopeConfig{mqtt: "cfg.example"}
+	t.Setenv("MSSI_MQTT", " env.example:1884 ")
+	if got := app.mqttAddr(); got != "env.example:1884" {
+		t.Fatalf("mqttAddr = %q, want env override", got)
+	}
+	t.Setenv("MSSI_MQTT", "")
+	if got := app.mqttAddr(); got != "cfg.example" {
+		t.Fatalf("mqttAddr = %q, want config fallback", got)
+	}
+	app.scopes = nil
+	t.Setenv("MSSI_MQTT", "env.example")
+	if got := app.mqttAddr(); got != "env.example" {
+		t.Fatalf("mqttAddr = %q, want env without config", got)
+	}
+}
+
+func TestDecodeObservedPacket(t *testing.T) {
+	app, psk, entry, _ := channelApp(t)
+	pkt := scopedPacket(t, psk, entry.Hash, 1700, "bob", "hi", 1, nil)
+	raw, err := pkt.ToBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]string{
+		"raw":       hex.EncodeToString(raw),
+		"direction": "rx",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	observer := strings.Repeat("AB", 32)
+	topic := "meshcore/TLL/" + observer + "/packets"
+
+	got, ok := app.decodeObservedPacket(topic, payload)
+	if !ok {
+		t.Fatal("packet not decoded")
+	}
+	if got.key != (chanKey{ch: 0, ts: 1700, sender: "bob", text: "hi"}) || got.sender != "bob" ||
+		got.text != "hi" || got.observer != strings.ToLower(observer) {
+		t.Fatalf("got %+v", got)
+	}
+
+	// Our own transmissions must not count as observers hearing the message.
+	tx, _ := json.Marshal(map[string]string{"raw": hex.EncodeToString(raw), "direction": "tx"})
+	if _, ok := app.decodeObservedPacket(topic, tx); ok {
+		t.Fatal("tx message must be ignored")
+	}
+
+	// A different channel key cannot be decrypted with our PSK.
+	otherKey := make([]byte, 32)
+	otherKey[0] = 0x99
+	other, _ := meshcore.NewChannelFromPSK("x", otherKey)
+	pkt = scopedPacket(t, otherKey, other.Hash, 1701, "bob", "hi", 1, nil)
+	raw, _ = pkt.ToBytes()
+	payload, _ = json.Marshal(map[string]string{"raw": hex.EncodeToString(raw), "direction": "rx"})
+	if _, ok := app.decodeObservedPacket(topic, payload); ok {
+		t.Fatal("unknown channel must not decode")
+	}
+
+	// Malformed topics are ignored.
+	if _, ok := app.decodeObservedPacket("meshcore/TLL/x/packets", payload); ok {
+		t.Fatal("bad observer key must be ignored")
+	}
+	if _, ok := app.decodeObservedPacket("other/TLL/"+observer+"/packets", payload); ok {
+		t.Fatal("wrong topic root must be ignored")
+	}
+}
+
+func observation(key chanKey, sender, text, observer string) mqttObservation {
+	return mqttObservation{key: key, sender: sender, text: text, observer: observer}
+}
+
+func TestObserverCountsChannels(t *testing.T) {
+	app, _, _, _ := channelApp(t)
+	const ts = 2000
+	l := app.addMsg(1, &message{Timestamp: ts, Sender: "me", Message: "hello"})
+	app.trackSent(chanKey{ch: 0, ts: ts, sender: "me", text: "hello"}, l)
+
+	observer := func(n int) string { return strings.Repeat(string(rune('a'+n)), 64) }
+	a := observer(1)
+	b := observer(2)
+	key := chanKey{ch: 0, ts: ts, sender: "me", text: "hello"}
+	app.observeChannelMessage(observation(key, "me", "hello", a))
+	app.observeChannelMessage(observation(key, "me", "hello", a)) // same observer twice
+	if l.msg.Obs != 1 {
+		t.Fatalf("observers = %d, want 1", l.msg.Obs)
+	}
+	app.observeChannelMessage(observation(key, "me", "hello", b))
+	if l.msg.Obs != 2 {
+		t.Fatalf("observers = %d, want 2", l.msg.Obs)
+	}
+	if got := l.meta(); got != "2o" {
+		t.Fatalf("meta = %q", got)
+	}
+
+	// A different sender in the same second is a different message: it gets
+	// its own line and never touches our echo.
+	app.observeChannelMessage(observation(chanKey{ch: 0, ts: ts, sender: "someone else", text: "hi"}, "someone else", "hi", observer(3)))
+	if l.msg.Obs != 2 {
+		t.Fatalf("our line got another sender's observation: %d", l.msg.Obs)
+	}
+	if n := len(app.slots[1].lines); n != 2 {
+		t.Fatalf("lines = %d, want a separate line for the other sender", n)
+	}
+}
+
+// A message seen only on the broker is shown immediately, without a hop count.
+// When the radio later delivers it, the line is updated instead of duplicated.
+func TestBrokerFirstMessageThenRadio(t *testing.T) {
+	app, _, _, _ := channelApp(t)
+	const ts = 3000
+	key := chanKey{ch: 0, ts: ts, sender: "bob", text: "hi"}
+
+	app.observeChannelMessage(mqttObservation{
+		key: key, sender: "bob", text: "hi", scope: "#tartu", observer: strings.Repeat("c", 64),
+	})
+	if len(app.slots[1].lines) != 1 {
+		t.Fatalf("lines = %d, want the broker-seen message displayed", len(app.slots[1].lines))
+	}
+	l := app.slots[1].lines[0]
+	if l.text != messageText(&message{Timestamp: ts, Sender: "bob", Message: "hi"}) {
+		t.Fatalf("line = %q", l.text)
+	}
+	if l.msg.heard() || l.msg.hops() != 0 {
+		t.Fatalf("broker-seen message must not claim hops: %+v", l.msg)
+	}
+	if got := l.meta(); got != "1o #tartu" {
+		t.Fatalf("meta = %q", got)
+	}
+
+	app.observeChannelMessage(observation(key, "bob", "hi", strings.Repeat("d", 64)))
+	if got := l.meta(); got != "2o #tartu" {
+		t.Fatalf("meta after second observer = %q", got)
+	}
+
+	// Radio delivery fills in the hop count; the line must not be duplicated.
+	app.channelMessage(0, ts, meshcore.MakePathLen(1, 0), "bob: hi")
+	if len(app.slots[1].lines) != 1 {
+		t.Fatalf("radio delivery duplicated the line: %d lines", len(app.slots[1].lines))
+	}
+	if !l.msg.heard() || l.msg.hops() != 0 {
+		t.Fatalf("delivery heard/hops = %v/%d, want true/0", l.msg.heard(), l.msg.hops())
+	}
+	if got := l.meta(); got != "0h 2o #tartu" {
+		t.Fatalf("meta = %q", got)
+	}
+}
+
+// A radio copy in the RX log also proves we heard the message.
+func TestRadioLogMarksHeard(t *testing.T) {
+	app, _, _, _ := channelApp(t)
+	const ts = 3100
+	key := chanKey{ch: 0, ts: ts, sender: "bob", text: "hi"}
+	app.observeChannelMessage(mqttObservation{
+		key: key, sender: "bob", text: "hi", observer: strings.Repeat("c", 64),
+	})
+	l := app.slots[1].lines[0]
+	if l.msg.heard() {
+		t.Fatal("broker-only message must not be heard yet")
+	}
+	app.channelMessage(0, ts, meshcore.MakePathLen(1, 1), "bob: hi")
+	if !l.msg.heard() || l.msg.hops() != 1 {
+		t.Fatalf("heard/hops = %v/%d", l.msg.heard(), l.msg.hops())
+	}
+	if got := l.meta(); got != "1h 1o" {
+		t.Fatalf("meta = %q", got)
+	}
+}
+
+// Radio delivery first, broker observations afterwards: the count must still
+// attach to the delivered line.
+func TestObserverAfterRadioDelivery(t *testing.T) {
+	app, _, _, _ := channelApp(t)
+	const ts = 3300
+	app.channelMessage(0, ts, meshcore.MakePathLen(1, 0), "bob: hi")
+	l := app.slots[1].lines[0]
+	if got := l.meta(); got != "0h" {
+		t.Fatalf("meta = %q, want 0h", got)
+	}
+	app.observeChannelMessage(observation(chanKey{ch: 0, ts: ts, sender: "bob", text: "hi"}, "bob", "hi", strings.Repeat("c", 64)))
+	if got := l.meta(); got != "0h 1o" {
+		t.Fatalf("meta = %q, want the observation attached", got)
+	}
+}
+
+// Another device using the same node name as ours must not be mistaken for an
+// echo: its delivered line still gets observer counts.
+func TestObserverSameNameDevice(t *testing.T) {
+	app, _, _, _ := channelApp(t) // our name is "me"
+	const ts = 3400
+	app.channelMessage(0, ts, meshcore.MakePathLen(1, 0), "me: hi")
+	l := app.slots[1].lines[0]
+	app.observeChannelMessage(mqttObservation{
+		key: chanKey{ch: 0, ts: ts, sender: "me", text: "hi"}, sender: "me", text: "hi",
+		scope: "#tartu", observer: strings.Repeat("d", 64),
+	})
+	if got := l.meta(); got != "0h 1o #tartu" {
+		t.Fatalf("meta = %q, want scope and observation attached", got)
+	}
+}
+
+// The RX log must not mistake a same-named device's message for one of ours:
+// its scope and hop count belong to the delivered line.
+func TestSameNameRadioLogScope(t *testing.T) {
+	app, psk, entry, _ := channelApp(t) // our name is "me"
+	const ts = 3500
+	tartu := meshcore.NewRegion("#tartu")
+	feedLog(t, app, scopedPacket(t, psk, entry.Hash, ts, "me", "hi", 2, tartu))
+	app.channelMessage(0, ts, meshcore.MakePathLen(1, 0), "me: hi")
+	l := app.slots[1].lines[0]
+	if got := l.meta(); got != "0h #tartu" {
+		t.Fatalf("meta = %q, want scope from the RX log and 0 hops from the frame", got)
+	}
+}
+
+// A direct reception (0 hops) is shown as [0h]; no H at all means MQTT-only.
+func TestZeroHopsShown(t *testing.T) {
+	app, _, _, _ := channelApp(t)
+	app.channelMessage(0, 3200, meshcore.MakePathLen(1, 0), "bob: direct")
+	l := app.slots[1].lines[0]
+	if got := l.meta(); got != "0h" {
+		t.Fatalf("meta = %q, want 0h", got)
+	}
+
+	app.observeChannelMessage(mqttObservation{
+		key: chanKey{ch: 0, ts: 3201, sender: "carol", text: "remote"}, sender: "carol", text: "remote",
+		observer: strings.Repeat("e", 64),
+	})
+	l = app.slots[1].lines[1]
+	if strings.Contains(l.meta(), "H") {
+		t.Fatalf("broker-only message shows hops: %q", l.meta())
+	}
+}
+
+// feedLogRaw hands a raw packet to the RX log path.
+func feedLogRaw(t *testing.T, app *App, pkt *meshcore.Packet) {
+	t.Helper()
+	raw, err := pkt.ToBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.rxLog(companion.Response{
+		Code: companion.PushLogRxData,
+		Data: companion.PushLogRxDataResponse{Raw: raw},
+	})
+}
+
+func ackPacket(code uint32, multipart bool) *meshcore.Packet {
+	payload := []byte{byte(code), byte(code >> 8), byte(code >> 16), byte(code >> 24)}
+	header := meshcore.MakeHeader(meshcore.RouteTypeDirect, meshcore.PayloadTypeAck, 0)
+	if multipart {
+		payload = append([]byte{(1 << 4) | meshcore.PayloadTypeAck}, payload...)
+		header = meshcore.MakeHeader(meshcore.RouteTypeDirect, meshcore.PayloadTypeMultiPart, 0)
+	}
+	return &meshcore.Packet{Header: header, PathLength: meshcore.MakePathLen(1, 0), Payload: payload}
+}
+
+func TestAckCount(t *testing.T) {
+	app := testApp()
+	const code = 0x0a0b0c0d
+	l := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "hi bob"})
+	app.markAck(l, code)
+
+	feedLogRaw(t, app, ackPacket(code, true)) // multipart ACK (multi-ack)
+	if !l.msg.Acked {
+		t.Fatal("multipart ACK did not mark the line")
+	}
+	feedLogRaw(t, app, ackPacket(code, false)) // plain ACK
+	if got := l.meta(); got != "A" {
+		t.Fatalf("meta = %q", got)
+	}
+
+	// Confirmation and repeated receptions keep it marked.
+	app.ackConfirmed(code)
+	feedLogRaw(t, app, ackPacket(code, false))
+	if !l.msg.Acked {
+		t.Fatal("ack flag lost")
+	}
+}
+
+func TestAckConfirmedWithoutLog(t *testing.T) {
+	app := testApp()
+	l := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "hi bob"})
+	app.markAck(l, 7)
+	app.ackConfirmed(7) // flood ACK is encrypted, only the confirmation is visible
+	if !l.msg.Acked || l.meta() != "A" {
+		t.Fatalf("ack = %v meta = %q", l.msg.Acked, l.meta())
+	}
+}
+
+func TestAckBeforeEchoLine(t *testing.T) {
+	app := testApp()
+	feedLogRaw(t, app, ackPacket(9, false)) // heard before the send reply creates the line
+	l := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "hi bob"})
+	app.markAck(l, 9)
+	if !l.msg.Acked {
+		t.Fatal("early ACK did not mark the line")
+	}
+}
+
+func TestObserversPersist(t *testing.T) {
+	app, src := stateApp(t)
+	l := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "hi", Obs: 4})
+	if l == nil {
+		t.Fatal("message not added")
+	}
+	got := reloadState(t, app, src)
+	if m := got.slots[1].lines[0].meta(); m != "4o" {
+		t.Fatalf("restored meta = %q", m)
+	}
+}
+
+func TestObserversRightmost(t *testing.T) {
+	l := &line{msg: &message{Scope: "#tartu", Hops: hp(2), Reps: 3, Acked: true, Obs: 4}}
+	if got := l.meta(); got != "A 2h 3r 4o #tartu" {
+		t.Fatalf("meta = %q", got)
+	}
+}
+
+// Two messages from the same sender in the same second must not share
+// observer/scope/hop metadata: chanKey carries a text discriminator.
+func TestSameSecondDifferentText(t *testing.T) {
+	app, _, _, _ := channelApp(t)
+	const ts = 4400
+	a := strings.Repeat("a", 64)
+	b := strings.Repeat("b", 64)
+	app.observeChannelMessage(observation(chanKey{ch: 0, ts: ts, sender: "bob", text: "one"}, "bob", "one", a))
+	app.observeChannelMessage(observation(chanKey{ch: 0, ts: ts, sender: "bob", text: "two"}, "bob", "two", b))
+
+	lines := app.slots[1].lines
+	if len(lines) != 2 {
+		t.Fatalf("lines = %d, want two distinct messages", len(lines))
+	}
+	if lines[0].msg.Obs != 1 || lines[1].msg.Obs != 1 {
+		t.Fatalf("observer counts = %d/%d, want 1/1",
+			lines[0].msg.Obs, lines[1].msg.Obs)
+	}
+}
+
+func TestTextKey(t *testing.T) {
+	long := strings.Repeat("x", 100)
+	if got := textKey(long); len(got) != 64 {
+		t.Fatalf("textKey len = %d, want 64", len(got))
+	}
+	if got := textKey("short"); got != "short" {
+		t.Fatalf("textKey(short) = %q", got)
+	}
+}

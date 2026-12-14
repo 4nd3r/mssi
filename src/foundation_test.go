@@ -1,0 +1,140 @@
+package main
+
+import (
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/OwlShack/meshcore-go/companion"
+	"github.com/gdamore/tcell/v2"
+)
+
+func TestResolveTarget(t *testing.T) {
+	cfg := mustConfig(t, writeConfig(t, `{"device": "/dev/ttyACM0"}`))
+	cases := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"mssi"}, "/dev/ttyACM0"},               // config fallback
+		{[]string{"mssi", "192.168.1.5"}, "192.168.1.5"}, // argument wins
+		{[]string{"mssi", ""}, "/dev/ttyACM0"},           // empty argument falls through
+	}
+	for _, c := range cases {
+		if got := resolveTarget(c.args, cfg); got != c.want {
+			t.Errorf("resolveTarget(%q) = %q, want %q", c.args, got, c.want)
+		}
+	}
+	empty := mustConfig(t, writeConfig(t, `{}`))
+	if got := resolveTarget([]string{"mssi"}, empty); got != "" {
+		t.Errorf("no argument, no config: %q, want empty", got)
+	}
+}
+
+func TestLinkCloseIsIdempotent(t *testing.T) {
+	host, dev := net.Pipe()
+	defer dev.Close()
+	link := NewLink(host)
+	if err := link.Close(); err != nil {
+		t.Fatalf("first close: %v", err)
+	}
+	if err := link.Close(); err != nil {
+		t.Fatalf("second close: %v", err)
+	}
+}
+
+// TestIncomingIgnoresMalformedFrames: a frame whose parsed data does not match
+// the expected type must not panic the UI loop.
+func TestIncomingIgnoresMalformedFrames(t *testing.T) {
+	app := testApp()
+	for _, code := range []byte{
+		companion.RespChannelMsgRecv, companion.RespChannelMsgRecvV3,
+		companion.RespContactMsgRecv, companion.RespContactMsgRecvV3,
+	} {
+		app.incoming(companion.Response{Code: code}, false) // Data is nil
+	}
+	if len(app.slots[0].lines) != 0 {
+		t.Fatalf("malformed frames produced output: %q", app.slots[0].texts())
+	}
+}
+
+// TestUpdateQueuePreservesOrder: posted closures run oldest first even past the
+// point where a small buffered channel would have needed a reordering fallback.
+func TestUpdateQueuePreservesOrder(t *testing.T) {
+	q := newUpdateQueue()
+	var got []int
+	for i := 0; i < 500; i++ {
+		i := i
+		q.post(func() { got = append(got, i) })
+	}
+	for len(got) < 500 {
+		select {
+		case <-q.wake:
+			for _, f := range q.take() {
+				f()
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("stuck at %d updates", len(got))
+		}
+	}
+	for i := range got {
+		if got[i] != i {
+			t.Fatalf("update %d ran as %d: order broken", i, got[i])
+		}
+	}
+}
+
+// TestChatLineFormat pins the single chat-line formatter used by messages,
+// channel notifications and DM fallbacks.
+func TestChatLineFormat(t *testing.T) {
+	clock := fmtTime(time.Unix(1700000000, 0))
+	if got, want := chatLine(1700000000, "bob", "hello"), clock+" bob hello"; got != want {
+		t.Errorf("chatLine = %q, want %q", got, want)
+	}
+	if got, want := chatLine(1700000000, "", "hello"), clock+" hello"; got != want {
+		t.Errorf("chatLine without sender = %q, want %q", got, want)
+	}
+}
+
+// TestRunExitsOnLinkLoss: losing the transport must leave the UI with a note
+// instead of hanging forever.
+func TestRunExitsOnLinkLoss(t *testing.T) {
+	scr := tcell.NewSimulationScreen("UTF-8")
+	if err := scr.Init(); err != nil {
+		t.Fatal(err)
+	}
+	scr.SetSize(40, 5)
+	host, dev := net.Pipe()
+	defer dev.Close()
+	link := NewLink(host)
+	go link.Run()
+
+	app := testApp()
+	app.scr = scr
+	app.link = link
+	done := make(chan error, 1)
+	go func() { done <- app.Run() }()
+
+	_ = link.Close()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run returned %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("UI loop did not exit after link loss")
+	}
+	joined := strings.Join(app.slots[0].texts(), "|")
+	if !strings.Contains(joined, "link closed") {
+		t.Fatalf("control slot = %q, want a link-closed note", joined)
+	}
+	scr.Fini()
+}
+
+// TestStopIsIdempotent: Stop can be called more than once without panicking.
+func TestStopIsIdempotent(t *testing.T) {
+	app := testApp()
+	app.Stop()
+	app.Stop()
+}

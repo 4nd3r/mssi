@@ -1,0 +1,148 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/gdamore/tcell/v2"
+)
+
+// Repeaters and sensors default to request mode; rooms and companions default
+// to chat.
+func TestDMCommandDefaults(t *testing.T) {
+	app := testApp()
+	app.contacts = []contact{
+		{Name: "rep", Pub: pub(2), Type: advTypeRepeater},
+		{Name: "sens", Pub: pub(3), Type: advTypeSensor},
+		{Name: "room", Pub: pub(4), Type: advTypeRoom},
+		{Name: "chat", Pub: pub(5), Type: advTypeChat},
+	}
+	for _, tc := range []struct {
+		c    contact
+		want int
+	}{
+		{app.contacts[0], modeRequest},
+		{app.contacts[1], modeRequest},
+		{app.contacts[2], modeChat},
+		{app.contacts[3], modeChat},
+	} {
+		app.cur = 0
+		app.openDM(tc.c)
+		if got := app.slots[app.cur].target.mode; got != tc.want {
+			t.Fatalf("%s: mode = %v, want %v", tc.c.Name, got, tc.want)
+		}
+	}
+}
+
+func TestCtrlTTogglesMode(t *testing.T) {
+	app := testApp()
+	app.contacts = []contact{
+		{Name: "room", Pub: pub(4), Type: advTypeRoom},
+		{Name: "rep", Pub: pub(2), Type: advTypeRepeater},
+	}
+	app.openDM(app.contacts[0]) // room opens in slot 1, focused, in chat mode
+	if got := app.prompt(); got != "1 room> " {
+		t.Fatalf("chat prompt = %q", got)
+	}
+	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	if got := app.prompt(); got != "1 room! " {
+		t.Fatalf("request prompt = %q", got)
+	}
+	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	if got := app.prompt(); got != "1 room# " {
+		t.Fatalf("command prompt = %q", got)
+	}
+	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	if got := app.prompt(); got != "1 room> " {
+		t.Fatalf("chat prompt after full cycle = %q", got)
+	}
+
+	// A repeater starts in request mode; ctrl+enter cycles request <-> CLI.
+	app.cur = 0
+	app.openDM(app.contacts[1])
+	if app.slots[app.cur].target.mode != modeRequest {
+		t.Fatal("repeater must start in request mode")
+	}
+	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	if app.slots[app.cur].target.mode != modeCLI {
+		t.Fatal("repeater must cycle to command mode")
+	}
+	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	if app.slots[app.cur].target.mode != modeRequest {
+		t.Fatal("repeater must cycle back to request mode")
+	}
+
+	// The control slot toggles between app commands (">") and the companion
+	// CLI ("#"); channels ignore ctrl+enter.
+	app.cur = 0
+	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	if app.prompt() != "# " {
+		t.Fatalf("control command prompt = %q", app.prompt())
+	}
+	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	if app.prompt() != "> " {
+		t.Fatalf("control chat prompt = %q", app.prompt())
+	}
+
+	app.slots[1].target = &target{kind: "channel", name: "Public", chIdx: 0}
+	app.cur = 1
+	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	if app.slots[1].target.mode == modeCLI {
+		t.Fatal("channel must ignore ctrl+enter")
+	}
+}
+
+// The TXT type sent to the companion follows the mode: PLAIN for chat,
+// CLI_COMMAND for companion commands, CLI_DATA for everything else.
+func TestDMSendTxtType(t *testing.T) {
+	app, cmds := scopeTestApp(t) // fake companion that answers SENT
+	app.contacts = []contact{
+		{Name: "chat", Pub: pub(5), Type: advTypeChat},
+		{Name: "room", Pub: pub(4), Type: advTypeRoom},
+		{Name: "rep", Pub: pub(2), Type: advTypeRepeater},
+	}
+
+	send := func(c contact, command bool) byte {
+		mode := modeChat
+		if command {
+			mode = modeCLI
+		}
+		app.slots[1].target = &target{kind: "dm", name: c.Name, prefix: c.prefix6(), mode: mode}
+		before := len(cmds())
+		app.send(1, "hi")
+		got := waitCommands(t, cmds, before+1)
+		return got[before][1]
+	}
+
+	if typ := send(app.contacts[0], false); typ != 0 {
+		t.Fatalf("chat plain: txt type %d, want 0", typ)
+	}
+	if typ := send(app.contacts[0], true); typ != 3 {
+		t.Fatalf("companion command: txt type %d, want 3 (CLI_COMMAND)", typ)
+	}
+	if typ := send(app.contacts[1], false); typ != 0 {
+		t.Fatalf("room chat: txt type %d, want 0", typ)
+	}
+	if typ := send(app.contacts[1], true); typ != 1 {
+		t.Fatalf("room command: txt type %d, want 1 (CLI_DATA)", typ)
+	}
+	if typ := send(app.contacts[2], true); typ != 1 {
+		t.Fatalf("repeater command: txt type %d, want 1 (CLI_DATA)", typ)
+	}
+}
+
+// The controller mode is visible in the prompt as "# " instead of "> ".
+func TestPromptCommandModeSuffix(t *testing.T) {
+	app := testApp()
+	app.contacts = []contact{{Name: "bob", Pub: pub(2), Type: advTypeChat}}
+	app.openDM(app.contacts[0])
+	app.slots[1].target.mode = modeCLI
+	app.cur = 1
+	if got := app.prompt(); !strings.HasSuffix(got, "# ") {
+		t.Fatalf("prompt = %q, want # suffix", got)
+	}
+	app.slots[1].target.mode = modeChat
+	if got := app.prompt(); !strings.HasSuffix(got, "> ") {
+		t.Fatalf("prompt = %q, want > suffix", got)
+	}
+}

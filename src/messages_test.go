@@ -1,0 +1,532 @@
+package main
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/OwlShack/meshcore-go"
+	"github.com/OwlShack/meshcore-go/companion"
+	"github.com/gdamore/tcell/v2"
+)
+
+// stateApp is an app with XDG state under a temp dir and one channel slot.
+func stateApp(t *testing.T) (*App, string) {
+	t.Helper()
+	tmp := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state"))
+	app := testApp()
+	app.dirs = newDirs()
+	app.devKey = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+	psk := []byte("0123456789abcdef")
+	app.channels = []chanInfo{{Idx: 0, Name: "Public", PSK: psk}}
+	app.slots[1].target = &target{kind: "channel", name: "Public", chIdx: 0}
+	src := hex.EncodeToString(psk)
+	app.loadSlotState(1, src)
+	return app, src
+}
+
+// reload builds a second app on the same state and opens the same slot.
+func reloadState(t *testing.T, app *App, src string) *App {
+	t.Helper()
+	next := testApp()
+	next.dirs = app.dirs
+	next.devKey = app.devKey
+	next.channels = app.channels
+	next.slots[1].target = app.slots[1].target
+	next.loadSlotState(1, src)
+	return next
+}
+
+func TestMessagesRoundTrip(t *testing.T) {
+	app, src := stateApp(t)
+	app.addMsg(1, &message{Timestamp: 1700000000, Sender: "bob", Message: "hello", Scope: "tartu", Hops: hp(2)})
+	app.addMsg(1, &message{Timestamp: 1700000005, Sender: "me", Message: "hi bob", Reps: 3})
+	app.addMsg(1, &message{Timestamp: 1700000010, Sender: "bob", Message: "no scope here"})
+
+	got := reloadState(t, app, src)
+	want := []string{
+		app.slots[1].texts()[0],
+		app.slots[1].texts()[1],
+		app.slots[1].texts()[2],
+	}
+	if strings.Join(got.slots[1].texts(), "\n") != strings.Join(want, "\n") {
+		t.Fatalf("restored lines = %q, want %q", got.slots[1].texts(), want)
+	}
+	metas := []string{
+		got.slots[1].lines[0].meta(),
+		got.slots[1].lines[1].meta(),
+		got.slots[1].lines[2].meta(),
+	}
+	wantMeta := []string{"2h tartu", "3r", ""}
+	if strings.Join(metas, "|") != strings.Join(wantMeta, "|") {
+		t.Fatalf("restored metadata = %q, want %q", metas, wantMeta)
+	}
+}
+
+func TestMessageMetaUpdatesPersist(t *testing.T) {
+	app, src := stateApp(t)
+	l := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "hi bob"})
+	app.markAck(l, 9)
+	app.ackConfirmed(9)
+
+	rec := app.chanRec(chanKey{ch: 0, ts: 100, sender: "me", text: "hi bob"})
+	rec.line = l
+	rec.scope = "tartu"
+	rec.haveHops = true
+	rec.hops = 2
+	app.applyChanRec(rec)
+
+	got := reloadState(t, app, src)
+	if m := got.slots[1].lines[0].meta(); m != "A 2h tartu" {
+		t.Fatalf("restored meta = %q", m)
+	}
+}
+
+func TestMessagesAndPromptUseDifferentFiles(t *testing.T) {
+	app, src := stateApp(t)
+	app.addMsg(1, &message{Timestamp: 100, Sender: "bob", Message: "hi"})
+	app.recordHistory(app.slots[1], "typed line")
+
+	prompt := app.dirs.stateFile(app.devKey, "prompt", src)
+	msgs := app.dirs.stateFile(app.devKey, "messages", src)
+	if prompt == msgs {
+		t.Fatalf("prompt and message files collide: %q", prompt)
+	}
+	if got := loadHistory(prompt); len(got) != 1 || got[0] != "typed line" {
+		t.Fatalf("prompt file = %v", got)
+	}
+	if got := readMessages(msgs); len(got) != 1 || got[0].Message != "hi" || got[0].Sender != "bob" {
+		t.Fatalf("message file = %+v", got)
+	}
+}
+
+// TestCtrlLClearsViewKeepsHistory: ctrl+l clears only the active slot's
+// visible lines; persisted message and prompt history stay intact, new lines
+// append after the clear, and reopening the slot restores everything.
+func TestCtrlLClearsViewKeepsHistory(t *testing.T) {
+	app, src := stateApp(t)
+	app.addMsg(1, &message{Timestamp: 100, Sender: "bob", Message: "one"})
+	app.addMsg(1, &message{Timestamp: 101, Sender: "bob", Message: "two"})
+	app.recordHistory(app.slots[1], "remember")
+	app.slots[2].target = &target{kind: channelKind, name: "other", chIdx: 1}
+	app.addMsg(2, &message{Timestamp: 102, Sender: "carol", Message: "elsewhere"})
+	app.cur = 1
+
+	app.handleKey(key(tcell.KeyCtrlL, 0, 0))
+	if len(app.slots[1].lines) != 0 {
+		t.Fatalf("cleared slot lines = %q", app.slots[1].texts())
+	}
+	if len(app.slots[2].lines) != 1 {
+		t.Fatalf("other slot cleared: %q", app.slots[2].texts())
+	}
+	if got := len(readMessages(app.dirs.stateFile(app.devKey, "messages", src))); got != 2 {
+		t.Fatalf("clearing changed persisted history: %d entries", got)
+	}
+	if len(app.slots[1].hist) != 1 || app.slots[1].hist[0] != "remember" {
+		t.Fatalf("prompt history changed: %q", app.slots[1].hist)
+	}
+
+	// New messages after the clear are visible and still append to history.
+	app.addMsg(1, &message{Timestamp: 103, Sender: "bob", Message: "three"})
+	if lines := app.slots[1].texts(); len(lines) != 1 || !strings.HasSuffix(lines[0], "bob three") {
+		t.Fatalf("visible after clear = %q", lines)
+	}
+	msgs := readMessages(app.dirs.stateFile(app.devKey, "messages", src))
+	if len(msgs) != 3 || msgs[0].Message != "one" || msgs[1].Message != "two" || msgs[2].Message != "three" {
+		t.Fatalf("persisted after clear = %+v", msgs)
+	}
+
+	// Closing and reopening restores full history and prompt history.
+	app.closeSlot(1)
+	app.openChannel(0)
+	got := app.slots[1].texts()
+	if len(got) != 3 || !strings.HasSuffix(got[0], "bob one") ||
+		!strings.HasSuffix(got[1], "bob two") || !strings.HasSuffix(got[2], "bob three") {
+		t.Fatalf("reopened lines = %q", got)
+	}
+	if len(app.slots[1].hist) != 1 || app.slots[1].hist[0] != "remember" {
+		t.Fatalf("reopened prompt history = %q", app.slots[1].hist)
+	}
+}
+
+func TestMessageJSONSchema(t *testing.T) {
+	app, src := stateApp(t)
+	app.addMsg(1, &message{
+		Timestamp: 1700000000,
+		Sender:    "bob",
+		Message:   "hi there",
+		Hops:      hp(0), Reps: 2, Obs: 3, Acked: true, Scope: "#tartu", Queued: true, Own: true,
+	})
+	app.addMsg(1, &message{Timestamp: 1700000005, Sender: "carol", Message: "broker only"})
+
+	path := app.dirs.stateFile(app.devKey, "messages", src)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	first := got[0]
+	if first["timestamp"] != float64(1700000000) || first["sender"] != "bob" || first["message"] != "hi there" {
+		t.Fatalf("fields = %+v", first)
+	}
+	if _, ok := first["meta"]; ok {
+		t.Fatalf("message must be flat, found meta: %+v", first)
+	}
+	if first["scope"] != "#tartu" || first["hops"] != float64(0) ||
+		first["reps"] != float64(2) || first["obs"] != float64(3) || first["acked"] != true ||
+		first["queued"] != true || first["own"] != true {
+		t.Fatalf("fields = %+v", first)
+	}
+	wantJSON := `{"acked":true,"hops":0,"message":"hi there","obs":3,"own":true,"queued":true,"reps":2,"scope":"#tartu","sender":"bob","timestamp":1700000000}`
+	if !strings.Contains(string(raw), wantJSON) {
+		t.Fatalf("object JSON = %s, want keys sorted: %s", raw, wantJSON)
+	}
+	// A message only seen on MQTT has no hops key at all.
+	second := got[1]
+	if _, ok := second["hops"]; ok {
+		t.Fatalf("MQTT-only message has hops: %+v", second)
+	}
+	if _, ok := second["queued"]; ok {
+		t.Fatalf("live message has queued: %+v", second)
+	}
+
+	// hops:0 survives the round trip and still means "heard directly".
+	back := readMessages(path)
+	if !back[0].heard() || back[0].hops() != 0 {
+		t.Fatalf("h:0 lost: %+v", back[0])
+	}
+	if back[1].heard() {
+		t.Fatalf("MQTT-only message claims hops: %+v", back[1])
+	}
+}
+
+func TestMalformedMessagesFile(t *testing.T) {
+	app, src := stateApp(t)
+	path := app.dirs.stateFile(app.devKey, "messages", src)
+	writeFile(t, path, "{not json")
+	if got := readMessages(path); got != nil {
+		t.Fatalf("malformed file should read as empty, got %v", got)
+	}
+}
+
+func countMessages(s *slot) int {
+	n := 0
+	for _, l := range s.lines {
+		if l.msg != nil {
+			n++
+		}
+	}
+	return n
+}
+
+func TestMessageHistoryLimit(t *testing.T) {
+	app, src := stateApp(t)
+	for i := 0; i < maxMessageHistory+5; i++ {
+		app.addMsg(1, &message{Timestamp: uint32(1700000000 + i), Sender: "bob", Message: fmt.Sprintf("m%d", i)})
+	}
+	if n := countMessages(app.slots[1]); n != maxMessageHistory {
+		t.Fatalf("in-memory messages = %d, want %d", n, maxMessageHistory)
+	}
+	if got := app.slots[1].lines[0].msg.Message; got != "m5" {
+		t.Fatalf("oldest kept = %q, want m5", got)
+	}
+	msgs := readMessages(app.dirs.stateFile(app.devKey, "messages", src))
+	if len(msgs) != maxMessageHistory || msgs[0].Message != "m5" {
+		t.Fatalf("file = %d entries, first %q", len(msgs), msgs[0].Message)
+	}
+}
+
+func TestMessageHistoryLoadTrims(t *testing.T) {
+	app, src := stateApp(t)
+	path := app.dirs.stateFile(app.devKey, "messages", src)
+	var msgs []*message
+	for i := 0; i < maxMessageHistory+10; i++ {
+		msgs = append(msgs, &message{Timestamp: uint32(1700000000 + i), Sender: "bob", Message: fmt.Sprintf("m%d", i)})
+	}
+	if err := writeMessages(path, msgs); err != nil {
+		t.Fatal(err)
+	}
+
+	next := reloadState(t, app, src)
+	if n := countMessages(next.slots[1]); n != maxMessageHistory {
+		t.Fatalf("loaded messages = %d, want %d", n, maxMessageHistory)
+	}
+	if got := next.slots[1].lines[0].msg.Message; got != "m10" {
+		t.Fatalf("oldest loaded = %q, want m10", got)
+	}
+	if got := readMessages(path); len(got) != maxMessageHistory || got[0].Message != "m10" {
+		t.Fatalf("file not trimmed: %d entries, first %q", len(got), got[0].Message)
+	}
+}
+
+// fakeCompanion answers every command with RESP_OK and records the payloads.
+func fakeCompanion(t *testing.T) (*Link, func() [][]byte) {
+	t.Helper()
+	host, dev := net.Pipe()
+	link := NewLink(host)
+	go link.Run()
+	var mu sync.Mutex
+	var got [][]byte
+	go func() {
+		parser := companion.NewFrameParser()
+		buf := make([]byte, 512)
+		for {
+			n, err := dev.Read(buf)
+			if err != nil {
+				return
+			}
+			for _, f := range parser.Feed(buf[:n]) {
+				mu.Lock()
+				got = append(got, append([]byte(nil), f.Data...))
+				mu.Unlock()
+				switch {
+				case len(f.Data) > 0 && f.Data[0] == companion.CmdSendTxtMsg:
+					// DM sends are answered with the 10-byte SENT frame.
+					sent := []byte{companion.RespSent, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+					dev.Write(mustFrame(companion.FrameTypeIncoming, sent))
+				case len(f.Data) > 0 && f.Data[0] == companion.CmdSyncNextMessage:
+					dev.Write(mustFrame(companion.FrameTypeIncoming, []byte{companion.RespNoMoreMessages}))
+				default:
+					dev.Write(mustFrame(companion.FrameTypeIncoming, []byte{companion.RespOk}))
+				}
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		host.Close()
+		dev.Close()
+	})
+	return link, func() [][]byte {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([][]byte(nil), got...)
+	}
+}
+
+func waitCommands(t *testing.T, cmds func() [][]byte, n int) [][]byte {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := cmds(); len(got) >= n {
+			return got
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %d commands, got %d", n, len(cmds()))
+	return nil
+}
+
+func scopeTestApp(t *testing.T) (*App, func() [][]byte) {
+	t.Helper()
+	link, cmds := fakeCompanion(t)
+	app := testApp()
+	app.link = link
+	app.channels = []chanInfo{
+		{Idx: 0, Name: "Public"},
+		{Idx: 1, Name: "KVLT"},
+		{Idx: 2, Name: "mesh"},
+		{Idx: 3, Name: "other"},
+	}
+	app.scopes = &scopeConfig{byChan: map[string]string{
+		"Public": "",
+		"KVLT":   "#tartu",
+		"mesh":   "#ee",
+	}}
+	key := meshcore.DeriveRegionKey("#ee")
+	app.defScope = "#ee"
+	app.defKey = key[:]
+	return app, cmds
+}
+
+func TestSetSendScope(t *testing.T) {
+	app, cmds := scopeTestApp(t)
+
+	set, err := app.setSendScope(1) // KVLT -> #tartu, differs from default
+	if err != nil || !set {
+		t.Fatalf("set/unscoped scope: %v %v", set, err)
+	}
+	key := meshcore.DeriveRegionKey("#tartu")
+	cmd := waitCommands(t, cmds, 1)[0]
+	want := append([]byte{companion.CmdSetFloodScopeKey, 0}, key[:]...)
+	if string(cmd) != string(want) {
+		t.Fatalf("scope command = %x, want %x", cmd, want)
+	}
+
+	set, err = app.setSendScope(0) // Public -> unscoped
+	if err != nil || !set {
+		t.Fatalf("unscoped: %v %v", set, err)
+	}
+	cmd = cmds()[1]
+	if string(cmd) != string([]byte{companion.CmdSetFloodScopeKey, 1}) {
+		t.Fatalf("unscoped command = %x", cmd)
+	}
+
+	// mesh uses the device default scope, other has no assignment: no command.
+	if set, err := app.setSendScope(2); err != nil || set {
+		t.Fatalf("default scope must not be set: %v %v", set, err)
+	}
+	if set, err := app.setSendScope(3); err != nil || set {
+		t.Fatalf("unassigned channel must not be set: %v %v", set, err)
+	}
+	if n := len(cmds()); n != 2 {
+		t.Fatalf("commands = %d, want 2", n)
+	}
+
+	app.clearSendScope()
+	cmd = cmds()[2]
+	if string(cmd) != string([]byte{companion.CmdSetFloodScopeKey, 0}) {
+		t.Fatalf("clear command = %x", cmd)
+	}
+}
+
+func TestSetSendScopeUnscopedDefault(t *testing.T) {
+	app, cmds := scopeTestApp(t)
+	app.defScope = "" // device sends unscoped anyway
+	app.defKey = nil
+	set, err := app.setSendScope(0)
+	if err != nil || set {
+		t.Fatalf("unscoped default must not set an override: %v %v", set, err)
+	}
+	if n := len(cmds()); n != 0 {
+		t.Fatalf("commands = %d, want 0", n)
+	}
+}
+
+func TestChannelSendAppliesScopeAndClears(t *testing.T) {
+	app, cmds := scopeTestApp(t)
+	app.slots[1].target = &target{kind: "channel", name: "KVLT", chIdx: 1}
+	app.send(1, "hi")
+
+	got := waitCommands(t, cmds, 3)
+	if got[0][0] != companion.CmdSetFloodScopeKey || len(got[0]) != 18 {
+		t.Fatalf("first command = %x, want the scope key", got[0])
+	}
+	if got[1][0] != companion.CmdSendChannelTxtMsg {
+		t.Fatalf("second command = %x, want the channel send", got[1])
+	}
+	if string(got[2]) != string([]byte{companion.CmdSetFloodScopeKey, 0}) {
+		t.Fatalf("third command = %x, want the scope clear", got[2])
+	}
+}
+
+func TestChannelSendUsesScopeOverride(t *testing.T) {
+	app, cmds := scopeTestApp(t)
+	app.slots[1].target = &target{kind: "channel", name: "KVLT", chIdx: 1}
+	app.slots[1].scope = "" // ctrl+s override: unscoped
+	app.slots[1].scopeSet = true
+	app.send(1, "hi")
+
+	got := waitCommands(t, cmds, 3)
+	if string(got[0]) != string([]byte{companion.CmdSetFloodScopeKey, 1}) {
+		t.Fatalf("first command = %x, want the unscoped override", got[0])
+	}
+	if got[1][0] != companion.CmdSendChannelTxtMsg {
+		t.Fatalf("second command = %x, want the channel send", got[1])
+	}
+	if string(got[2]) != string([]byte{companion.CmdSetFloodScopeKey, 0}) {
+		t.Fatalf("third command = %x, want the scope clear", got[2])
+	}
+}
+
+func TestChannelSendDefaultScopeNoCommands(t *testing.T) {
+	app, cmds := scopeTestApp(t)
+	app.slots[1].target = &target{kind: "channel", name: "mesh", chIdx: 2}
+	app.send(1, "hi")
+
+	got := waitCommands(t, cmds, 1)
+	if got[0][0] != companion.CmdSendChannelTxtMsg {
+		t.Fatalf("command = %x, want the channel send directly", got[0])
+	}
+	drainPost(t, app) // echo is posted after the request; no extra commands follow
+	if n := len(cmds()); n != 1 {
+		t.Fatalf("extra commands = %d", n-1)
+	}
+}
+
+// drainPost runs closures posted by a goroutine (send completion).
+func drainPost(t *testing.T, app *App) { runUpdates(t, app) }
+
+// TestOwnChannelMessageScope: our own channel messages record the scope they
+// went out on, so the meta and the stored history show it.
+func TestOwnChannelMessageScope(t *testing.T) {
+	app, cmds := scopeTestApp(t)
+	app.slots[1].target = &target{kind: "channel", name: "KVLT", chIdx: 1}
+
+	app.send(1, "hi")
+	waitCommands(t, cmds, 3)
+	drainPost(t, app)
+	last := app.slots[1].lines[len(app.slots[1].lines)-1]
+	if last.msg == nil || last.msg.Scope != "#tartu" {
+		t.Fatalf("own message scope = %+v, want #tartu", last.msg)
+	}
+	if got := last.meta(); !strings.HasSuffix(got, "#tartu") {
+		t.Fatalf("meta = %q, want the scope", got)
+	}
+
+	// ctrl+s override to unscoped: the message records no scope.
+	app.slots[1].scope = ""
+	app.slots[1].scopeSet = true
+	app.send(1, "bye")
+	waitCommands(t, cmds, 6)
+	drainPost(t, app)
+	last = app.slots[1].lines[len(app.slots[1].lines)-1]
+	if last.msg == nil || last.msg.Scope != "" {
+		t.Fatalf("unscoped override scope = %q, want none", last.msg.Scope)
+	}
+
+	// Device default channel: records the device's default scope name.
+	app.slots[2].target = &target{kind: "channel", name: "mesh", chIdx: 2}
+	app.send(2, "tere")
+	waitCommands(t, cmds, 7)
+	drainPost(t, app)
+	last = app.slots[2].lines[len(app.slots[2].lines)-1]
+	if last.msg == nil || last.msg.Scope != "#ee" {
+		t.Fatalf("default scope = %q, want #ee", last.msg.Scope)
+	}
+}
+
+// TestRequestLinesPersist: request-mode input echoes and replies/errors in a
+// data slot are persisted to the slot's message history like chat messages.
+func TestRequestLinesPersist(t *testing.T) {
+	app, _ := stateApp(t)
+	key := pub(9)
+	app.self = "me"
+	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
+	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	app.slots[1].target.mode = modeRequest
+	app.slots[1].lines = nil
+	src := hex.EncodeToString(key[:])
+	app.loadSlotState(1, src)
+	app.cur = 1
+
+	app.input = []rune("zz") // unknown request: canonical echo line only
+	app.curPos = 2
+	app.submit()
+	app.handlePush(companion.Response{
+		Code: companion.PushStatusResponse,
+		Data: companion.PushStatusResp{
+			PubKeyPrefix: [6]byte{9, 9, 9, 9, 9, 9}, StatusData: []byte{1, 2, 3}},
+	})
+
+	want := app.slots[1].texts()
+	back := reloadState(t, app, src)
+	if strings.Join(back.slots[1].texts(), "|") != strings.Join(want, "|") {
+		t.Fatalf("restored = %q, want %q", back.slots[1].texts(), want)
+	}
+	msgs := readMessages(app.dirs.stateFile(app.devKey, "messages", src))
+	if len(msgs) != 2 || msgs[0].Message != "!zz" || !msgs[0].Own ||
+		msgs[1].Message != "010203" || msgs[1].Own {
+		t.Fatalf("history = %+v", msgs)
+	}
+}
