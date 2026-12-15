@@ -151,11 +151,10 @@ func (a *App) doLogin(s *slot, password string) {
 		sr, _ := res.Resp.Data.(companion.SentResponse)
 		a.post(func() {
 			a.checkSentFlood(prefix, sr)
-			who := a.contactName(prefix)
 			if pw == "" {
-				a.logDebug("mesh", "login sent %s (blank)", who)
+				a.logDebug("mesh", "login without password sent")
 			} else {
-				a.logDebug("mesh", "login sent %s pw=%s", who, pw)
+				a.logDebug("mesh", "login with password sent")
 			}
 		})
 	}()
