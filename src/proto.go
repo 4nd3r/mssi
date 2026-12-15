@@ -791,10 +791,15 @@ func (a *App) channelMessageFrom(idx int, ts uint32, pathLen byte, text string, 
 		if l := findChannelLine(a.slots[i], ts, nick, body); l != nil {
 			rec.line = l
 			if l.msg != nil {
-				rec.scope = l.msg.Scope
+				if rec.scope == "" {
+					rec.scope = l.msg.Scope
+				}
 				if l.msg.Hops != nil {
-					rec.hops = *l.msg.Hops
-					rec.haveHops = true
+					h := *l.msg.Hops
+					if !rec.haveHops || h < rec.hops {
+						rec.hops = h
+						rec.haveHops = true
+					}
 				}
 			}
 		}

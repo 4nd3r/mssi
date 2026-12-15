@@ -32,6 +32,40 @@ func TestChannelDeliveryMergesRestored(t *testing.T) {
 	}
 }
 
+// A delivery merging into restored history must not overwrite scope or a
+// shorter hop count already learned from RX/delivery data.
+func TestChannelDeliveryMergePreservesKnownMeta(t *testing.T) {
+	app := testApp()
+	app.channels = []chanInfo{{Idx: 0, Name: "YKNchan"}}
+	app.slots[1].target = &target{kind: "channel", name: "YKNchan", chIdx: 0}
+	storedHops := 3
+	app.slots[1].lines = []*line{{
+		text: "t <YKN> hello",
+		msg: &message{Timestamp: 1000, Sender: "YKN", Message: "hello",
+			Hops: &storedHops},
+		slot: 1,
+	}}
+	app.cur = 1
+	key := chanKey{ch: 0, ts: 1000, sender: "YKN", text: textKey("hello")}
+	rec := app.chanRec(key)
+	rec.scope = "#ee"
+	rec.hops = 1
+	rec.haveHops = true
+
+	app.channelMessage(0, 1000, meshcore.MakePathLen(1, 2), "YKN: hello")
+
+	if n := len(app.slots[1].lines); n != 1 {
+		t.Fatalf("lines = %d, want merged line", n)
+	}
+	if got := app.slots[1].lines[0].meta(); got != "1h #ee" {
+		t.Fatalf("meta = %q, want preserved scope and shortest hops", got)
+	}
+	rec = app.chanRec(key)
+	if rec.scope != "#ee" || rec.hops != 1 || !rec.haveHops {
+		t.Fatalf("rec = %+v, want scope #ee and shortest hops 1", rec)
+	}
+}
+
 // Same timestamp and sender but different text: a different message.
 func TestChannelDeliverySameSecondDifferentText(t *testing.T) {
 	app := testApp()
