@@ -118,10 +118,12 @@ func (a *App) addMsg(i int, m *message) *line {
 	if l == nil {
 		return nil
 	}
+	oldRows := a.lineRows(l)
 	l.msg = m
 	if t := a.slots[i].target; t != nil && t.kind == channelKind {
 		l.chanLine = true
 	}
+	a.adjustScrolledLine(i, l, oldRows)
 	a.trimSlotMessages(i)
 	a.saveSlotMessages(i)
 	return l

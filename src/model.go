@@ -332,13 +332,36 @@ func (a *App) note(text string) {
 func (a *App) append(i int, text string) *line {
 	s := a.slots[i]
 	l := &line{text: text, slot: i}
-	if s.off > 0 && a.scr != nil {
-		if w, _ := a.scr.Size(); w > 0 {
-			s.off += len(wrapText(text, w))
-		}
+	if s.off > 0 {
+		s.off += a.lineRows(l)
 	}
 	s.lines = append(s.lines, l)
 	return l
+}
+
+// lineRows is the rendered height of one line at the current screen width.
+func (a *App) lineRows(l *line) int {
+	if a.scr == nil {
+		return 0
+	}
+	w, _ := a.scr.Size()
+	if w <= 0 {
+		return 0
+	}
+	return len(wrapLine(l, w))
+}
+
+// adjustScrolledLine adds the height difference when fields set after append
+// (message meta, listing tail) change a line's wrapped height.
+func (a *App) adjustScrolledLine(i int, l *line, oldRows int) {
+	s := a.slots[i]
+	if s.off <= 0 || a.scr == nil {
+		return
+	}
+	s.off += a.lineRows(l) - oldRows
+	if s.off < 0 {
+		s.off = 0
+	}
 }
 
 func (a *App) addLine(i int, text string) *line {

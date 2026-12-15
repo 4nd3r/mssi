@@ -315,11 +315,13 @@ func (a *App) printList(es []listEntry) {
 			addMeta(e.key, true)
 		}
 		l := a.control(line)
+		oldRows := a.lineRows(l)
 		l.listRow = true
 		l.idStart = idStart
 		l.idEnd = idEnd
 		l.listMeta = strings.Join(tail, " ")
 		l.listBright = bright
+		a.adjustScrolledLine(0, l, oldRows)
 	}
 }
 

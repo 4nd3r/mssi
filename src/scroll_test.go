@@ -157,6 +157,31 @@ func TestScrollAnchorOnNewLine(t *testing.T) {
 	}
 }
 
+// TestScrollAnchorUsesRenderedLineWrapping: a message line with meta and hang
+// indentation must advance the offset by its rendered row count.
+func TestScrollAnchorUsesRenderedLineWrapping(t *testing.T) {
+	scr, app := scrolledApp(t)
+	scr.SetSize(20, 6)
+	app.scrollCur(2)
+	l := app.addMsg(1, &message{
+		Timestamp: 1700000000, Sender: "bob",
+		Message: "this is a long enough message to wrap several times",
+		Hops:    hp(4), Obs: 3, Scope: "#tartu",
+	})
+	w, _ := scr.Size()
+	wantOff := 2 + len(wrapLine(l, w))
+	if app.slots[1].off != wantOff {
+		t.Fatalf("off = %d, want %d (rendered line height)", app.slots[1].off, wantOff)
+	}
+	if len(wrapText(l.text, w)) == len(wrapLine(l, w)) {
+		t.Fatalf("test line does not exercise meta/hang wrapping difference: %q", l.text)
+	}
+	app.render()
+	if bottom := rows(scr)[4]; bottom != "l7" {
+		t.Fatalf("bottom row = %q, want l7 (view stayed put)", bottom)
+	}
+}
+
 // Sending snaps back to the live view so the echo is visible.
 func TestSubmitResetsScroll(t *testing.T) {
 	_, app := scrolledApp(t)
