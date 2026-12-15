@@ -1,8 +1,10 @@
 package main
 
 import (
+	"io"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -40,6 +42,40 @@ func TestLinkCloseIsIdempotent(t *testing.T) {
 	}
 	if err := link.Close(); err != nil {
 		t.Fatalf("second close: %v", err)
+	}
+}
+
+type failingTransport struct{}
+
+func (failingTransport) Read([]byte) (int, error)  { return 0, io.EOF }
+func (failingTransport) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+func (failingTransport) Close() error              { return nil }
+
+// TestLinkRunCloseConcurrent: a transport error racing Link.Close must close
+// Done exactly once without panicking.
+func TestLinkRunCloseConcurrent(t *testing.T) {
+	for i := 0; i < 1000; i++ {
+		link := NewLink(failingTransport{})
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			link.Run()
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			_ = link.Close()
+		}()
+		close(start)
+		wg.Wait()
+		select {
+		case <-link.Done:
+		default:
+			t.Fatal("Done was not closed")
+		}
 	}
 }
 

@@ -47,6 +47,7 @@ type Link struct {
 	Done   chan struct{}
 
 	closeOnce sync.Once
+	doneOnce  sync.Once
 }
 
 // SetRxHook registers a listener for every incoming companion frame data
@@ -67,6 +68,11 @@ func NewLink(rw io.ReadWriteCloser) *Link {
 	}
 }
 
+// closeDone closes Done at most once, whichever goroutine gets there first.
+func (l *Link) closeDone() {
+	l.doneOnce.Do(func() { close(l.Done) })
+}
+
 // Run reads until the transport dies or the link is closed.
 func (l *Link) Run() {
 	buf := make([]byte, 4096)
@@ -83,11 +89,7 @@ func (l *Link) Run() {
 				l.err = err
 			}
 			l.mu.Unlock()
-			select {
-			case <-l.Done:
-			default:
-				close(l.Done)
-			}
+			l.closeDone()
 			return
 		}
 	}
@@ -192,7 +194,7 @@ func errText(resp companion.Response) string {
 func (l *Link) Close() error {
 	var err error
 	l.closeOnce.Do(func() {
-		close(l.Done)
+		l.closeDone()
 		err = l.rw.Close()
 	})
 	return err
