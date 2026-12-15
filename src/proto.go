@@ -127,8 +127,9 @@ type chanInfo struct {
 }
 
 // syncClock fires CMD_SET_DEVICE_TIME with host time on every startup and lets
-// the firmware decide: it accepts older/equal times and returns ERR_CODE_ILLEGAL_ARG
-// (6) when the device clock is already ahead/current.
+// the firmware decide: it accepts host time when the device clock is behind,
+// and returns ERR_CODE_ILLEGAL_ARG (6) when the device clock is already ahead
+// or current (treated as no sync needed).
 func (a *App) syncClock() {
 	host := uint32(time.Now().Unix())
 	res, err := a.link.Request(
@@ -659,7 +660,7 @@ func (a *App) refreshContactPath(r companion.Response) {
 	}()
 }
 
-// setContactPath updates the stored out-path of a known contact.
+// setContactPath updates the stored out-path and advert metadata of a known contact.
 func (a *App) setContactPath(c contact) {
 	for i := range a.contacts {
 		if a.contacts[i].Pub != c.Pub {

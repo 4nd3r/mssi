@@ -11,8 +11,7 @@ import (
 )
 
 // dirs holds the XDG locations mssi uses: configuration under
-// $XDG_CONFIG_HOME/mssi, state (prompt history, later messages) under
-// $XDG_STATE_HOME/mssi.
+// $XDG_CONFIG_HOME/mssi, prompt and message state under $XDG_STATE_HOME/mssi.
 type dirs struct {
 	config string
 	state  string
@@ -39,9 +38,9 @@ func newDirs() dirs {
 func (d dirs) configFile() string { return filepath.Join(d.config, "config") }
 
 // stateFile names one state file after md5(device_pubkey + kind + source).
-// Kind is "prompt" (later "messages"); source is the channel PSK or contact
-// public key in hex. Hashing keeps a directory listing from revealing who the
-// user talks to, and salting with the device public key keeps the state of
+// Kind is "prompt" or "messages"; source is the channel PSK or contact public
+// key in hex. Hashing keeps a directory listing from revealing who the user
+// talks to, and salting with the device public key keeps the state of
 // different companions apart.
 func (d dirs) stateFile(deviceKey, kind, source string) string {
 	sum := md5.Sum([]byte(deviceKey + kind + source))
@@ -49,7 +48,7 @@ func (d dirs) stateFile(deviceKey, kind, source string) string {
 }
 
 // ensure creates the configuration and state directories. State holds prompt
-// text (and later messages), so it is private to the user.
+// and message history, so it is private to the user.
 func (d dirs) ensure() error {
 	if err := os.MkdirAll(d.config, 0o755); err != nil {
 		return err

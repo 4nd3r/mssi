@@ -332,7 +332,7 @@ func (r row) text() string {
 }
 
 // wrapLines renders every chat line; the metadata goes right-aligned on the
-// last wrapped row of its line, and the text is wrapped narrow enough to leave
+// first wrapped row of its line, and the text is wrapped narrow enough to leave
 // room for it.
 func wrapLines(in []*line, width int) []row {
 	var out []row

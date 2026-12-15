@@ -49,9 +49,6 @@ func (a *App) recordHistory(s *slot, text string) {
 	}
 }
 
-// loadSlotState (re)reads a slot's prompt history and message history: used
-// when a slot is opened. source is the channel PSK or contact public key in
-// hex.
 // noteStateErr reports a persistence failure in the control slot, once per
 // distinct message, so a broken state directory is not silent.
 func (a *App) noteStateErr(err error) {
@@ -66,6 +63,9 @@ func (a *App) noteStateErr(err error) {
 	a.logError("state", "%s", msg)
 }
 
+// loadSlotState (re)reads a slot's prompt history and message history: used
+// when a slot is opened. source is the channel PSK or contact public key in
+// hex.
 func (a *App) loadSlotState(i int, source string) {
 	a.loadHistory(a.slots[i], source)
 	a.loadSlotMessages(i)

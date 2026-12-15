@@ -1,9 +1,8 @@
-// Startup and wiring: resolve the connection target, open the transport, create
-// the screen and App, run Init (read-only device state), start MQTT and hand
-// control to the UI loop.
 // Package main implements mssi, a terminal client for a MeshCore companion
-// radio. The architecture, file map, concurrency and rationale live in
-// README.md (Design section); each source file starts with its responsibility.
+// radio. Startup resolves the connection target, opens the transport, creates
+// the screen and App, runs Init (read-only device state), starts MQTT and enters
+// the UI loop. Each source file starts with its responsibility; user-facing
+// behavior is documented in README.md beside this file.
 package main
 
 import (

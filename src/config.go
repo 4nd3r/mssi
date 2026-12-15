@@ -50,31 +50,12 @@ func resolveDebug(fallbackAll bool, fallbackMods map[string]bool) (bool, map[str
 	return parseDebugSpec(v)
 }
 
-// scopeConfig is the "scopes" section of ~/.config/mssi/config:
-//
-//	{
-//	    "scopes": {
-//	        "": ["Public"],
-//	        "#tartu": ["#tartu", "KVLT"],
-//	        "#tallinn": []
-//	    }
-//	}
-//
-// The first word is a scope, the list holds the channels that use it by
-// default and makes it selectable with ctrl+s. A null value declares a scope as
-// known only: received traffic in it can be named, but it is not offered for
-// sending (useful for foreign regions). An empty list is selectable and just
-// declares a scope we want to know/observe. The empty scope ("") means
-// unscoped. Scope names keep their type visible: a
-// bare name is normalised to "#name", and names may be written with "$" for
-// private (non-derivable) regions.
-//
-// Known scopes let us name the transport code of an incoming packet: the code
-// is a per-packet HMAC, so a name can only be resolved by recomputing the HMAC
-// with the region key. Public "#name" regions derive their key from the name
-// (SHA256("#name")[:16], exactly like the firmware); "$" regions need an
-// explicit key, which the companion protocol does not expose, so they can be
-// listed but not resolved or sent with.
+// scopeConfig holds the parsed config: scopes in file order (so ctrl+s keeps
+// the configured order), channel default scope assignments, known regions used
+// to label incoming HMAC transport codes, and runtime options. A null scope is
+// known-only and not selectable; an empty list is selectable with no defaults.
+// Bare names are stored as "#name"; "$name" private regions have no derivable
+// key. mqtt/device/open/manual/debug come from the same JSON object.
 type scopeConfig struct {
 	entries   []scopeEntry // scopes in file order
 	byChan    map[string]string

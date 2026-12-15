@@ -1,6 +1,7 @@
 // Core data model: the App, its slots and lines, target kinds, the ordered
-// queue of posted UI updates and the low-level line helpers. See doc.go for the
-// ownership rules and ui.go/render.go for the loop and terminal output.
+// queue of posted UI updates and the low-level line helpers. The UI goroutine
+// owns App state except atomic mqtt and link I/O; background goroutines post
+// closures through updateQueue. See ui.go/render.go for loop and output.
 
 package main
 

@@ -23,7 +23,6 @@ func (a *App) clearSlotLines(i int) {
 	a.dirty = true
 }
 
-// closeSlot empties the slot and returns to the control slot.
 // savePrompt stores the focused slot's unsubmitted input.
 func (a *App) savePrompt() {
 	s := a.slots[a.cur]
@@ -47,6 +46,7 @@ func (a *App) restorePrompt(i int) {
 	s.draft = ""
 }
 
+// closeSlot empties a channel/DM slot; closing the focused slot returns to control.
 func (a *App) closeSlot(i int) {
 	if i <= 0 || i >= len(a.slots) || a.slots[i].pinned {
 		return

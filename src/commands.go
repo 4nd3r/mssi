@@ -424,7 +424,3 @@ func (a *App) applyManual() {
 		}
 	}
 }
-
-// listSlots lists occupied visible slots as "<key> <title>". Titles are exactly
-// as shown in the prompt (DMs therefore carry the 6-byte public key prefix);
-// scopes are not shown here.

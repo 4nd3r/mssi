@@ -785,6 +785,12 @@ func TestBinaryAndDiscoveryReplies(t *testing.T) {
 	if a, b := strings.Index(got, " rpt second"), strings.Index(got, " rpt first"); a < 0 || b < 0 || a > b {
 		t.Errorf("multiline owner values lost order: %q", got)
 	}
+	if a, b := strings.Index(got, " rpt total 2"), strings.Index(got, " rpt AAAAAAAAAAAA"); a < 0 || b < 0 || a > b {
+		t.Errorf("neighbours header must come before sorted rows: %q", got)
+	}
+	if a, b := strings.Index(got, " rpt clock 55"), strings.Index(got, " rpt channel1"); a < 0 || b < 0 || a > b {
+		t.Errorf("mma clock must come before sorted series: %q", got)
+	}
 	// An early binary reply (unknown tag) is buffered.
 	app.handlePush(companion.Response{
 		Code: companion.PushBinaryResponse,

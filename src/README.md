@@ -52,7 +52,7 @@ architectures and terminal environments are untested.
 | `ctrl+c` | clear the current input line |
 | `ctrl+w` | delete the word before the cursor |
 | `ctrl+s` | cycle the channel scope (session override) |
-| `ctrl+enter` | cycle mode: chat → command → request (DM slots) or app commands ↔ companion CLI (control slot). `ctrl+j` is a compatibility fallback |
+| `ctrl+enter` | cycle input mode: chat → request → command (rooms/companions), request ↔ command (repeaters/sensors), or app commands ↔ companion CLI (control). `ctrl+j` is a compatibility fallback |
 | `ctrl+d` | close the current channel/DM slot (unless pinned) |
 | `ctrl+q` | quit |
 | wheel up / down | lower half of the screen: previous / next non-empty slot. Upper half: scroll the transcript by 5 rows |
@@ -163,11 +163,11 @@ is local and sends nothing to the companion.
 | `t` | `telemetry` | fetch Cayenne-LPP telemetry | sorted `channelN type value` lines (LPP order is not deterministic) |
 | `a` | `acl` | fetch repeater ACL (admin) | sorted `<prefix> <role>[ alerts_lo/hi]` |
 | `i` | `info` | show locally stored contact fields | `field value` lines: public_key, type, flags, favourite, manual, path, path_len, last_advert, lat, lon, last_mod. Timestamps are `YYYY-MM-DD HH:MM:SS` local time, or `never` for 0 |
-| `n` | `neighbours` | fetch neighbours list | `total N` plus `<prefix> heard=Ns snr=XdB` |
+| `n` | `neighbours` | fetch neighbours list | `total N`, then sorted `<prefix> heard=Ns snr=XdB` rows |
 | `r` | `regions` | fetch region names | sorted region names, one per line |
 | `o` | `owner` | fetch owner info | owner text lines, split on newlines and order preserved |
 | `c` | `clock` | fetch clock and features | `clock T`, `features <flags>` |
-| `m` | `mma` | fetch min/max/avg for optional `[from_secs] [to_secs]`, defaulting to 3600 and 0 seconds ago | `clock T`, `channelN type min=.. max=.. avg=..` |
+| `m` | `mma` | fetch min/max/avg for optional `[from_secs] [to_secs]`, defaulting to 3600 and 0 seconds ago | `clock T`, then sorted `channelN type min=.. max=.. avg=..` rows |
 | `d` | `discover` | path discovery only, never applies it | `received via <path>`, `replied via <path>` |
 | `p` | `path` | explicit contact path control | `path set from <old> to <new>` |
 
@@ -193,6 +193,8 @@ as `path set from <old> to <new>`, for example `path set from FLOOD to 0HOP` or
 not change. Path updates learned by firmware (for example from a flooded login
 or path return via `PUSH_CODE_PATH_UPDATED`) are shown in the contact slot the
 same way. `!discover` (`d`) remains informative only.
+
+Path handling stays explicit: `mssi` never retries sends or resets paths automatically. Anon requests (`owner`, `regions`, `clock`) need a direct contact path; with an unknown path the companion floods and repeaters ignore them. If a normal send reports `IsFlood` while the local contact had a known path, the local mirror is cleared to `FLOOD` (DEBUG note only).
 
 #### Login commands
 
@@ -321,7 +323,7 @@ slot's prompt is:
 | prompt part | meaning |
 |---|---|
 | `<key>` | slot key (`1`, `Q`, …) |
-| `<title>` | channel or contact name (`3 bob`). The key prefix is only in listings and prompts for opening |
+| `<title>` | channel or contact name (`3 bob`). Contact prompts use the name only; the 12-hex identifier appears in listings and open queries |
 | `[-<scroll>]` | appears only while scrolled up (`-12`) |
 | `<mode>` | `> ` chat, `# ` command, or `! ` request (see Input modes and commands above) |
 
@@ -338,7 +340,7 @@ Once more than half the input budget is used, the remaining-bytes counter appear
 inline after the cursor (at end `abc 72`, with the cursor on `b` `ab72c`). The
 budget is in UTF-8 bytes. Typing stops at the budget, recalled history and
 drafts are clamped to fit, and an over-limit line is refused rather than sent.
-See [Design -> input limits] for why these limits are below firmware's 160.
+These budgets are deliberately stricter than the firmware's 160-byte limit so the companion's RX log can still carry repeat, scope and hop metadata for our own messages.
 
 | slot | input budget |
 |---|---|
@@ -376,6 +378,24 @@ message.
 Other messages received meanwhile keep their order, and late copies or
 observations of the replaced attempt are ignored.
 
+## Message meta
+
+Right-aligned on the first wrapped row. Order `A`, `<n>h`, `<n>r`, `<n>o`,
+`<scope>`, `Q`.
+
+| field | meaning | source |
+|---|---|---|
+| `A` | our DM was ACKed | send reply's expected ACK matched by `PUSH_CODE_SEND_CONFIRMED` or an ACK packet in the RX log |
+| `<n>h` | flood hops, `0h` = heard directly, absent = never heard by this radio / direct-routed DM | delivery `PathLen`, RX-log copies (shortest wins) |
+| `<n>r` | copies of **our own** channel message this radio heard | RX log, matched via `sentChan` |
+| `<n>o` | distinct MQTT observers that published the message | broker, `direction: rx` only |
+| `<scope>` | region label (`#tartu`, hex transport code) or nothing when unscoped | packet transport code, recomputed per known region |
+| `Q` | already in the companion's offline queue when `mssi` connected (startup drain). Messages drained later are live. Rightmost because queued messages usually have no scope | startup `CMD_SYNC_NEXT_MESSAGE` drain |
+
+Our own channel messages store the scope they were sent with (including the
+device default, and nothing when unscoped), so history written under mixed
+scopes remains readable.
+
 ## Logging
 
 The control slot receives log lines for connection and background activity:
@@ -386,7 +406,7 @@ INFO link connected
 INFO mesh companion ES5KVLT 0001...FFFF   (name and full public key)
 INFO mesh 23 contacts
 INFO mesh 2 channels
-INFO mesh clock synced                  (firmware accepts only when device clock is behind/current)
+INFO mesh clock synced                  (firmware accepts only when device clock is behind)
 INFO scope default #ee
 INFO scope usable unscoped
 INFO scope known #tallinn #harjumaa #tartu #tartumaa #lv #fi #se
@@ -396,8 +416,8 @@ INFO mqtt connecting to mqtt.meshcore.ee
 
 At the end of the mesh init log (after the channels count), `mssi` sends the host
 time to the companion every startup and lets the firmware decide: it accepts it
-when the device clock is behind/current, and refuses with illegal-arg when the
-device clock is already ahead (silently treated as no sync needed). Other
+when the device clock is behind, and refuses with illegal-arg when the device
+clock is already current or ahead (silently treated as no sync needed). Other
 failures are non-fatal WARNs. `clock synced` is logged only when accepted.
 
 Format is `<LEVEL> <module> message`: the level is bright, the module is dim,
@@ -418,295 +438,8 @@ incoming companion frame is logged as
 `rx 0xNN response|push <name> len=N payload=HEX`. Logs are never written to
 stderr while the UI owns the screen.
 
-## Design
-
-System-level notes for ~~people~~ clankers changing the code: how the pieces
-fit, why non-obvious decisions were made, and reference tables that are
-awkward to keep in source comments.
-
-### Reference implementations
-
-When behaviour is unclear, consult these in order before guessing:
-
-1. **meshcore-cli** and its Python `meshcore` library:
-   [meshcore-dev/meshcore-cli](https://github.com/meshcore-dev/meshcore-cli)
-   (`src/meshcore_cli/meshcore_cli.py`) and
-   [meshcore-dev/meshcore_py](https://github.com/meshcore-dev/meshcore_py)
-   (`src/meshcore/`: reader, commands, path helpers).
-2. **Official MeshCore firmware**:
-   [meshcore-dev/MeshCore](https://github.com/meshcore-dev/MeshCore) (companion
-   protocol in `examples/companion_radio/MyMesh.cpp`, routing in
-   `src/Mesh.cpp`, helpers in `src/helpers/`).
-
-### File map
-
-| file | responsibility |
-|---|---|
-| `main.go` | target -> transport -> screen -> App -> Init (reads) -> UI loop |
-| `transport.go` | argument -> `io.ReadWriteCloser` (serial 115200, TCP port 5000) |
-| `link.go` | framed I/O, one request in flight, pushes as events |
-| `proto.go` | device operations: init reads, sends, draining, CLI, path refresh |
-| `rx.go` | raw RX log: decrypted packets, repeats, scope, hops, ACK packets |
-| `mqtt.go` | optional observer broker on paho goroutines |
-| `model.go` | App, slots, lines, ordered posted-update queue |
-| `ui.go` | UI loop, key handling, slot switching |
-| `render.go` | prompt, tones, wrapping, row drawing, scrollback |
-| `commands.go` | command dispatch, listings/opening, open/manual config |
-| `slots.go` | slot lifecycle and chat/command mode |
-| `history.go` | prompt history |
-| `scopes.go` | scope labels and `ctrl+s` cycling |
-| `mqttstate.go` | MQTT connection state and its WARN log notes |
-| `format.go` | timestamps, sorting keys, nick splitting, truncation |
-| `input.go` | message byte budget per slot (firmware `MAX_TEXT_LEN`) |
-| `request.go` | request mode verbs, login, path commands and reply push handling |
-| `log.go` | structured log lines shown in the control slot |
-| `messages.go` | message schema and persisted chat history |
-| `config.go` | JSON config and scope resolution |
-| `paths.go` | XDG dirs, hashed state names, atomic writes |
-
-### Startup
-
-`main` resolves the target (argument, else the config `device` key), opens the
-transport, creates the screen and the App. `App.Init` then issues only read
-commands: `CMD_APP_START` (self info, retried), `CMD_DEVICE_QUERY` (max
-channels), `CMD_GET_CONTACTS`, `CMD_GET_CHANNEL` per index,
-`CMD_GET_DEFAULT_FLOOD_SCOPE`. Next it opens the config `open` slots, resolves
-`manual` sources (both need contacts/channels) and drains the device's queued
-messages. Startup milestones (link, companion identity, contacts/channels,
-default scope, cached message count) are logged to the control slot. Only after
-`Init` returns does `StartMQTT` run and `Run` enter the UI loop. Channels are
-fetched at startup because their PSKs are needed for decryption, but they get no
-slot until there is a reason for one.
-
-### Concurrency and ownership
-
-- **The UI goroutine** (`App.Run`) owns every `App` field except the atomic MQTT
-  state, and owns all slots, lines and messages. It selects over keyboard events,
-  `Link.Events` (radio pushes) and posted closures, and renders only when dirty.
-- **Radio helpers** — sends, message draining, path refresh and CLI commands run
-  in short-lived goroutines because they wait on the link. They report back
-  through `App.post` closures. `Link` serialises requests itself (one in flight)
-  so they need no extra locking.
-- **MQTT** — paho callbacks parse and decrypt on paho goroutines and post a small
-  observation. Reconnects run in a dedicated loop.
-
-`App.post` is an ordered, unbounded FIFO: producers never block and closures run
-in submission order. Sends are further serialised by `sendMu` because a channel
-send may change the device's flood scope (set → send → clear). The scope decision
-is made on the UI goroutine and passed to the send goroutine as a plan, so the
-goroutine never reads slot or contact state.
-
-Rule of thumb: background code may read immutable startup state (channels,
-contacts, config) and the link. It must not touch slot/UI state. If it needs UI
-state, resolve it on the UI goroutine first and pass the result in. No
-networking, crypto or file I/O happens on the render path.
-
-### Request/response and pushes
-
-The companion protocol has no request IDs. `Link` therefore allows one request
-at a time and matches a response by its code. Everything else is a push.
-`PUSH_CODE_LOG_RX_DATA` is droppable under load (it is a high-rate diagnostic
-feed). `PUSH_CODE_MSG_WAITING`, message deliveries and ACK confirmations block
-until the UI consumes them.
-
-### Contact out-paths
-
-MeshCore contact paths are in the companion's contact record (`CONTACT` /
-`NEW_ADVERT` frames. `examples/companion_radio/MyMesh.cpp:174-217`):
-`out_path_len == 0xFF` means flood/unknown, `0` means a known zero-hop direct
-path, otherwise the top two bits are the hop-hash width minus one (1-3 bytes per
-hop) and the low six bits are the hop count. `out_path` holds the hop bytes.
-`mssi` mirrors those fields in `contact` (`OutPathLen`, `OutPath`,
-`OutPathKnown`) and displays them in the prompt right side and listing tail as
-`FLOOD`, `0HOP`, or comma-separated hop hex.
-
-Firmware learning and what `mssi` does with it:
-
-- **Flooded traffic path return** — a flooded packet collects repeater hashes.
-  the responder returns a `PATH` payload carrying the route
-  (`src/Mesh.cpp:448-474`). `BaseChatMesh::onContactPathRecv` stores it in
-  `contact.out_path` and calls `onContactPathUpdated`
-  (`src/helpers/BaseChatMesh.cpp:353-360`). The companion emits
-  `PUSH_CODE_PATH_UPDATED` (0x81) with the full pubkey
-  (`examples/companion_radio/MyMesh.cpp:409-415`) and sends a reciprocal path so
-  the responder learns our return route (`MyMesh.cpp:766-778`). A flooded login
-  is the usual bootstrap: `ANON_REQ` carries our pubkey, the repeater adds us to
-  its ACL (`simple_repeater/MyMesh.cpp:90-128`) and returns the path. `mssi`
-  handles 0x81 by fetching the contact with `GetContactByKey`, updating the
-  local mirror, and noting `path set from <old> to <new>` in the contact slot
-  when the path changed.
-- **Path discovery (`!discover`, `CMD_SEND_PATH_DISCOVERY_REQ`)** — the
-  companion temporarily forces the request to flood, and the response arrives
-  as `PUSH_CODE_PATH_DISCOVERY_RESPONSE` (0x8D) with `out_path` (route from us
-  to the node, shown as `received via`) and `in_path` (route the reply took
-  back, shown as `replied via`) (`MyMesh.cpp:779-808`). The companion's
-  `pending_discovery` branch returns before `BaseChatMesh::onContactPathRecv`,
-  so **discovery never stores the path and emits no `PATH_UPDATED`**. `!discover`
-  is informative only. `mssi` just prints the two lines.
-- **Adverts** — `onAdvertRecv` never updates a contact's `out_path`. It only
-  caches the advert path separately (`BaseChatMesh.cpp:122-204`,
-  `MyMesh.cpp:358-390`, `CMD_GET_ADVERT_PATH`). `mssi` uses advert paths only
-  when explicitly asked with `p advert`, and then writes that path like any
-  other manual path change.
-- **Manual changes** — `CMD_RESET_PATH` sets `out_path_len = OUT_PATH_UNKNOWN`
-  (`MyMesh.cpp:1317-1327`). `CMD_ADD_UPDATE_CONTACT` rewrites the full contact
-  including path (`MyMesh.cpp:1328-1341`, parser `:194-217`). Neither emits
-  `PATH_UPDATED`, so `mssi` updates its mirror itself after OK. A zero-hop path
-  is written with canonical length `0` rather than a hash-width-tagged zero
-  count such as `0x80`. Firmware built before commit `3e76161e` stored
-  `out_path_len` signed and its `sendAnonReq()` treated that as negative,
-  flooding `!owner`/`!regions`/`!clock`.
-- **No automatic retries or path resets on sends.** Chat/CLI/request sends use
-  the companion's stored path and `mssi` never silently retries or resets. In
-  request mode `p` (`!path`) is the explicit user control:
-  - `p` runs path discovery and applies the **received-via** (`out`) path to the
-    companion contact (`GetContactByKey` → `CMD_ADD_UPDATE_CONTACT`), updating
-    the local mirror. `replied via` stays diagnostic.
-  - `p reset` sends `CMD_RESET_PATH` and sets the mirror to `FLOOD`.
-  - `p 0` sets a known zero-hop path.
-  - `p aabb,ccdd` sets explicit hops (same-width 1-3 byte hex hashes, ≤63 hops).
-  Success is noted as `path set from <old> to <new>`. `!discover` (`d`) always
-  remains informative-only, even if an earlier `p` is still pending.
-- **Anon requests (`owner`/`regions`/`clock`)** need a direct route. Repeaters
-  only answer them when `packet->isRouteDirect()`
-  (`simple_repeater/MyMesh.cpp:584-588`). When the contact path is known `mssi`
-  sends the reversed path as the reply path (`BuildAnonRequest`) so the server
-  can route its response back. When the path is unknown the companion floods
-  and the repeater ignores it. `mssi` does not temporarily rewrite contacts to
-  work around this. An anon `IsFlood` SENT reply does not clear the local path
-  mirror: pre-`3e76161e` firmware's signed `out_path_len` check also floods
-  valid 3-byte-wide paths here.
-- **`RESP_CODE_SENT.IsFlood` safety net** — the SENT flag only says whether the
-  companion used its stored direct path or flooded. It is not delivery evidence.
-  If a SENT reply reports `IsFlood=true` while the local mirror has a known path,
-  `mssi` clears the local contact path to `FLOOD` (DEBUG log, no warning). This is
-  the only automatic mirror correction. It cannot happen for path discovery
-  (deliberately flood-forced), anon requests (`owner`/`regions`/`clock`, see
-  above), or legacy 4-byte SENT replies without `HasExtended`. The reverse
-  mismatch (local unknown, companion direct) is left alone since the send
-  already succeeded direct.
-
-### Slots
-
-- A data slot has a target: a channel (by companion index) or a DM contact (by
-  6-byte public-key prefix). Channels and contacts share the dynamic slot pool.
-- **Channel slots are created on demand**: on delivery/broker activity, on an
-  explicit open, or from the config `open` list, so a many-channel setup stays
-  quiet by default.
-- **`manual` sources** use a hidden slot (`slot.hidden`): the normal line,
-  metadata, observer and history machinery runs, but the slot is skipped by
-  navigation and activity until it is explicitly revealed.
-- **`open` slots are pinned** and set up before the cached-message drain and
-  MQTT start, so early traffic lands in them.
-- Each slot owns its prompt history, scroll offset, channel session scope
-  override and unsubmitted prompt draft. Switching/focusing copies the draft
-  (and cursor) out of the old slot and into the new one. Submitting or closing a
-  slot consumes it.
-- Mouse hover is a screen row, not a message: `App.hover` stores row+1 (0 =
-  none), set by motion events in the chat area. After drawing a hovered row,
-  `invertRow` sets Reverse on every cell of that row. The wheel reuses
-  `stepSlot`. Keyboard input and terminal focus loss clear the hover.
-
-### Message pipeline
-
-The single identity for a channel message is `chanKey{ch, ts, sender,
-textKey(body)}}` — channel, sender timestamp, sender, first 64 bytes of the
-body. It is built identically in all four producers:
-
-| producer | what it does |
-|---|---|
-| **Delivery** | `CMD_SYNC_NEXT_MESSAGE` → `channelMessage`: adds a line or merges into a restored/hidden line, records frame `PathLen` as hops, and fills observers already seen on the broker |
-| **RX log** | `PUSH_CODE_LOG_RX_DATA` → `rxLog` → `groupRx` → `groupDecoded`: every copy this radio heard. Own sends are recognised via `sentChan[key]` and counted as repeats, incoming copies contribute the shortest hop count and scope |
-| **MQTT observer** | `decodeObservedPacket` → `observeChannelMessage`: shows a broker-only message immediately, counts distinct observer public keys, merges into a restored line (foreign or own) instead of duplicating, and updates it when the radio later delivers it |
-| **Our own send** | `send()` creates the echo line and registers it in `sentChan`, so repeats and observers attach to it |
-
-Merging rules:
-
-- A delivery found on screen merges by `chanKey` and keeps the existing text.
-- After a restart the RX-log/broker records are empty, so a delivery matches a
-  restored line by sender timestamp + sender + text (prefix-tolerant, because the
-  companion may truncate). The line keeps its stored text/observers and gains
-  the hop count.
-- DM retries (a new packet with a changed attempt byte) are folded by timestamp
-  + text within the contact slot.
-- Messages are never re-sorted: slots append in arrival order, and the sender
-  timestamp is displayed and stored. A queued message drained hours later
-  appears at the bottom even if its timestamp is older.
-
-### Message meta
-
-Right-aligned on the first wrapped row. Order `A`, `<n>h`, `<n>r`, `<n>o`,
-`<scope>`, `Q`.
-
-| field | meaning | source |
-|---|---|---|
-| `A` | our DM was ACKed | send reply's expected ACK matched by `PUSH_CODE_SEND_CONFIRMED` or an ACK packet in the RX log |
-| `<n>h` | flood hops, `0h` = heard directly, absent = never heard by this radio / direct-routed DM | delivery `PathLen`, RX-log copies (shortest wins) |
-| `<n>r` | copies of **our own** channel message this radio heard | RX log, matched via `sentChan` |
-| `<n>o` | distinct MQTT observers that published the message | broker, `direction: rx` only |
-| `<scope>` | region label (`#tartu`, hex transport code) or nothing when unscoped | packet transport code, recomputed per known region |
-| `Q` | already in the companion's offline queue when `mssi` connected (startup drain). Messages drained later are live. Rightmost because queued messages usually have no scope | startup `CMD_SYNC_NEXT_MESSAGE` drain |
-
-Our own channel messages store the scope they were sent with (including the
-device default, and nothing when unscoped), so history written under mixed
-scopes remains readable.
-
-### Input limits
-
-The firmware's absolute text limit is `MAX_TEXT_LEN` = 160 bytes
-(`BaseChatMesh.h:8`: `10 * CIPHER_BLOCK_SIZE`), measured with `strlen`, i.e. a
-UTF-8 byte budget. That is not enough on its own: our own echo metadata (repeats,
-scope/hops) comes from the companion's RX log, which drops raw packets larger
-than its 176-byte serial frame. Encrypted payloads are padded to 16-byte blocks,
-so a channel message of `5 + len(name) + 2 + text` plaintext jumps from a
-167-byte packet to 183 once the text exceeds `153 - len(name)` bytes, and a DM
-(`5 + text`) stops fitting at a 155-byte text. `inputLimitFor` therefore uses the
-repeat-visible budgets (channels `153 - len(name)`, DMs 153, 0 = none for the
-control slot). The phone app uses fixed 140/150 limits for the same reason.
-
-### Scopes
-
-The device's own default flood scope (name + key) is read at startup and is the
-fallback label and effective scope for unassigned channels. Received transport
-codes are matched against the known regions by recomputing each region's HMAC.
-
-Sending on a channel whose effective scope differs from the device default does:
-
-```
-CMD_SET_FLOOD_SCOPE_KEY (transport key, or unscoped)
-CMD_SEND_CHANNEL_TXT_MSG
-CMD_SET_FLOOD_SCOPE_KEY (clear, restores the device default)
-```
-
-Nothing is persisted. `CMD_SET_DEFAULT_FLOOD_SCOPE` is deliberately not used.
-`#name` regions derive their key from the name (like the firmware). A `$name`
-region's key is not exposed by the companion protocol: it can be configured and
-displayed but not resolved, so a send on it is refused (`not sent: scope: cannot
-resolve …`) instead of going out with the device default.
-
-### Logging internals
-
-Logs are UI-owned: background goroutines post log closures, so lines are created
-on the UI goroutine and live in the control slot. `DEBUG` adds the verbose
-message-pipeline hooks (see the Logging section above).
-
 Available debug modules: `link`, `mesh`, `rx`, `ack`, `scope`, `mqtt`, `send`,
-`state`, `cli`, `ui`. Use one or more names in config `debug` or `MSSI_DEBUG`
-(e.g. `MSSI_DEBUG=mesh,link`). `true`/`1` enables every module.
-
-### Decisions and trade-offs
-
-| decision | rationale |
-|---|---|
-| **Explicit device writes** | `mssi` only writes when the user asks: sends, login/logout, request commands and path changes. Radio settings and channels are not edited |
-| **Sender timestamps only** | matches meshcore-cli, keeps broker and radio copies identical for matching, and keeps history consistent across restarts. A wrong remote clock shows a wrong time |
-| **Dynamic channel slots** | opening every configured channel at startup drowns the user in windows. Opening on activity or request keeps the workspace intentional. `manual` collects history without interrupting, `open` keeps chosen slots present |
-| **One identity key, four producers** | repeats, observers and scope can only attach correctly if all paths agree on the message key. The first 64 bytes of text handle 1-second timestamp collisions |
-| **Terminal-native styling** | bold/dim only, no colours or theme: portable, readable on any terminal and independent of the user's palette |
-| **No DM observers/repeats** | those need the ECDH shared secret, i.e. private key export, which `mssi` deliberately does not do |
-| **Echo survives a race** | a send in flight while its slot is closed is echoed into a re-opened *hidden* slot. History is not lost and the closed window stays closed |
-| **No reconnect** | a dead link logs `link closed` and exits. Reconnection would need a supervisor and state re-init |
-| **UI-only logging** | log lines and errors show in the control slot, never stderr while tcell owns the screen. Level and module prefixes distinguish them from chat without colour |
+`state`, `cli`, `ui`.
 
 ## Testing
 

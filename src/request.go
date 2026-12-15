@@ -827,13 +827,13 @@ func formatBinaryReply(label string, data []byte) []string {
 		if err != nil {
 			return raw
 		}
-		lines := []string{fmt.Sprintf("total %d", r.Total)}
+		lines := make([]string, 0, len(r.Neighbours))
 		for _, n := range r.Neighbours {
 			lines = append(lines, fmt.Sprintf("%s heard=%ds snr=%gdB",
 				strings.ToUpper(hex.EncodeToString(n.Prefix)), n.HeardSecsAgo, float64(n.SNR)/4))
 		}
 		sort.Strings(lines)
-		return lines
+		return append([]string{fmt.Sprintf("total %d", r.Total)}, lines...)
 	case "regions":
 		r, err := meshcore.ParseAnonRegionsReply(data)
 		if err != nil {
@@ -860,13 +860,13 @@ func formatBinaryReply(label string, data []byte) []string {
 		if err != nil {
 			return raw
 		}
-		lines := []string{fmt.Sprintf("clock %d", r.Clock)}
+		lines := make([]string, 0, len(r.Series))
 		for _, s := range r.Series {
 			lines = append(lines, fmt.Sprintf("channel%d %s min=%v max=%v avg=%v",
 				s.Channel, lppTypeName(s.Type), s.Min, s.Max, s.Avg))
 		}
 		sort.Strings(lines)
-		return lines
+		return append([]string{fmt.Sprintf("clock %d", r.Clock)}, lines...)
 	}
 	return raw
 }
