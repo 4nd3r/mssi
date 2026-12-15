@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"unicode"
@@ -219,8 +220,27 @@ func (c *scopeConfig) decode(dec *json.Decoder) error {
 			}
 		}
 	}
-	_, err = dec.Token() // closing '}'
-	return err
+	if err := expectObjectEnd(dec); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("config: trailing data")
+		}
+		return err
+	}
+	return nil
+}
+
+func expectObjectEnd(dec *json.Decoder) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '}' {
+		return fmt.Errorf("config: closing object expected")
+	}
+	return nil
 }
 
 func (c *scopeConfig) decodeScopes(dec *json.Decoder) error {
@@ -253,8 +273,7 @@ func (c *scopeConfig) decodeScopes(dec *json.Decoder) error {
 		}
 		c.add(name, channels, true)
 	}
-	_, err = dec.Token() // closing '}'
-	return err
+	return expectObjectEnd(dec)
 }
 
 func (c *scopeConfig) add(name string, channels []string, selectable bool) {

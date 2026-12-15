@@ -120,6 +120,23 @@ func TestLoadConfigMalformed(t *testing.T) {
 	}
 }
 
+func TestLoadConfigRejectsTrailingData(t *testing.T) {
+	for _, body := range []string{
+		`{} {}`,
+		`{"device": "a"} []`,
+		`{"scopes": {}} true`,
+		`{"device": "a"} garbage`,
+	} {
+		if _, err := loadScopeConfig(writeConfig(t, body)); err == nil {
+			t.Errorf("config %q must be rejected", body)
+		}
+	}
+	cfg := mustConfig(t, writeConfig(t, "{\"device\": \"x\"}\n\t "))
+	if cfg.device != "x" {
+		t.Fatalf("device = %q, want x", cfg.device)
+	}
+}
+
 func TestLoadConfigMissing(t *testing.T) {
 	cfg := mustConfig(t, filepath.Join(t.TempDir(), "nope"))
 	if len(cfg.known) != 0 || len(cfg.byChan) != 0 {
