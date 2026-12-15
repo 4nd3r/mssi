@@ -51,6 +51,7 @@ func (a *App) closeSlot(i int) {
 	if i <= 0 || i >= len(a.slots) || a.slots[i].pinned {
 		return
 	}
+	target := a.slots[i].target
 	a.slots[i].target = nil
 	a.slots[i].lines = nil
 	a.slots[i].cleared = nil
@@ -66,7 +67,8 @@ func (a *App) closeSlot(i int) {
 	a.slots[i].pendingPos = 0
 	// Forget per-message records that point at the closed slot's lines.
 	for k, rec := range a.chanMeta {
-		if rec.line != nil && rec.line.slot == i {
+		if (rec.line != nil && rec.line.slot == i) ||
+			(target != nil && target.kind == channelKind && k.ch == target.chIdx) {
 			delete(a.chanMeta, k)
 		}
 	}
@@ -75,9 +77,23 @@ func (a *App) closeSlot(i int) {
 			delete(a.sentChan, k)
 		}
 	}
-	a.cur = 0
-	a.restorePrompt(0)
-	a.slots[0].activity = false
+	for k, l := range a.pendingAck {
+		if l != nil && l.slot == i {
+			delete(a.pendingAck, k)
+		}
+	}
+	if target != nil && target.kind == channelKind {
+		for k := range a.observers {
+			if k.ch == target.chIdx {
+				delete(a.observers, k)
+			}
+		}
+	}
+	if i == a.cur {
+		a.cur = 0
+		a.restorePrompt(0)
+		a.slots[0].activity = false
+	}
 	a.dirty = true
 }
 

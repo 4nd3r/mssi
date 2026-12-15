@@ -80,6 +80,44 @@ func TestEchoSurvivesClosedSlot(t *testing.T) {
 	}
 }
 
+// TestCloseSlotClearsPerMessageState: closing a channel slot drops references
+// to its lines and observers, and does not steal focus when another slot is active.
+func TestCloseSlotClearsPerMessageState(t *testing.T) {
+	app := testApp()
+	app.channels = []chanInfo{{Idx: 1, Name: "KVLT"}}
+	app.slots[1].target = &target{kind: channelKind, name: "KVLT", chIdx: 1}
+	app.slots[2].target = &target{kind: dmKind, name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.cur = 2
+	l := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "hi"})
+	key := chanKey{ch: 1, ts: 100, sender: "me", text: textKey("hi")}
+	rec := app.chanRec(key)
+	rec.line = l
+	app.trackSent(key, l)
+	app.markAck(l, 7)
+	app.observers = map[chanKey]map[string]bool{key: {"obs": true}}
+
+	app.closeSlot(1)
+
+	if app.cur != 2 {
+		t.Fatalf("cur = %d, want focus kept on slot 2", app.cur)
+	}
+	if app.slots[1].target != nil {
+		t.Fatal("closed slot still has a target")
+	}
+	if _, ok := app.chanMeta[key]; ok {
+		t.Error("chanMeta still references closed slot")
+	}
+	if _, ok := app.sentChan[key]; ok {
+		t.Error("sentChan still references closed slot")
+	}
+	if _, ok := app.pendingAck[7]; ok {
+		t.Error("pendingAck still references closed slot")
+	}
+	if _, ok := app.observers[key]; ok {
+		t.Error("observers still references closed slot")
+	}
+}
+
 // TestSingleDrain: a burst of MSG_WAITING pushes must result in one drain run.
 func TestSingleDrain(t *testing.T) {
 	app, cmds := scopeTestApp(t)
