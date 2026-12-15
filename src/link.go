@@ -24,6 +24,7 @@ type result struct {
 type waiter struct {
 	codes map[byte]struct{}
 	ch    chan result
+	done  chan struct{}
 }
 
 func (w *waiter) accepts(code byte) bool {
@@ -112,7 +113,7 @@ func (l *Link) dispatch(f companion.Frame) {
 	if w != nil && w.accepts(resp.Code) {
 		select {
 		case w.ch <- result{Resp: resp, Raw: f.Data}:
-		default:
+		case <-w.done:
 		}
 		return
 	}
@@ -138,7 +139,7 @@ func (l *Link) Request(payload []byte, timeout time.Duration, accept ...byte) (r
 	l.reqMu.Lock()
 	defer l.reqMu.Unlock()
 
-	w := &waiter{codes: make(map[byte]struct{}, len(accept)), ch: make(chan result, 8)}
+	w := &waiter{codes: make(map[byte]struct{}, len(accept)), ch: make(chan result, 8), done: make(chan struct{})}
 	for _, c := range accept {
 		w.codes[c] = struct{}{}
 	}
@@ -158,6 +159,7 @@ func (l *Link) Request(payload []byte, timeout time.Duration, accept ...byte) (r
 			l.waiter = nil
 		}
 		l.mu.Unlock()
+		close(w.done)
 	}()
 
 	frame, err := companion.FrameEncode(companion.FrameTypeOutgoing, payload)
@@ -209,7 +211,7 @@ func (l *Link) Collect(payload []byte, timeout time.Duration, terms []byte, acce
 	l.reqMu.Lock()
 	defer l.reqMu.Unlock()
 
-	w := &waiter{codes: make(map[byte]struct{}), ch: make(chan result, 64)}
+	w := &waiter{codes: make(map[byte]struct{}), ch: make(chan result, 64), done: make(chan struct{})}
 	for _, c := range accept {
 		w.codes[c] = struct{}{}
 	}
@@ -234,6 +236,7 @@ func (l *Link) Collect(payload []byte, timeout time.Duration, terms []byte, acce
 			l.waiter = nil
 		}
 		l.mu.Unlock()
+		close(w.done)
 	}()
 
 	frame, err := companion.FrameEncode(companion.FrameTypeOutgoing, payload)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"io"
 	"net"
 	"strings"
@@ -76,6 +77,36 @@ func TestLinkRunCloseConcurrent(t *testing.T) {
 		default:
 			t.Fatal("Done was not closed")
 		}
+	}
+}
+
+// TestCollectBurstDoesNotDrop: a burst larger than Collect's response buffer
+// must block dispatch until drained instead of silently dropping frames.
+func TestCollectBurstDoesNotDrop(t *testing.T) {
+	host, dev := net.Pipe()
+	link := NewLink(host)
+	go link.Run()
+	t.Cleanup(func() { _ = link.Close(); _ = dev.Close() })
+
+	const n = 500
+	go func() {
+		buf := make([]byte, 64)
+		_, _ = dev.Read(buf) // Collect's command
+		var burst bytes.Buffer
+		for i := 0; i < n; i++ {
+			burst.Write(mustFrame(companion.FrameTypeIncoming, companion.OkResponse{}.ToBytes()))
+		}
+		burst.Write(mustFrame(companion.FrameTypeIncoming, companion.EndOfContactsResponse{}.ToBytes()))
+		_, _ = dev.Write(burst.Bytes())
+	}()
+
+	res, err := link.Collect([]byte{companion.CmdGetContacts}, 5*time.Second,
+		[]byte{companion.RespEndOfContacts}, companion.RespOk)
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if len(res) != n {
+		t.Fatalf("Collect returned %d responses, want %d (responses dropped)", len(res), n)
 	}
 }
 
