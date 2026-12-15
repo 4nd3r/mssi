@@ -101,8 +101,24 @@ func (a *App) mqttLoop(addr string) {
 		sub := client.Subscribe("meshcore/+/+/packets", 1, func(_ mqtt.Client, m mqtt.Message) {
 			a.mqttPacket(m.Topic(), m.Payload())
 		})
-		if sub.Wait() && sub.Error() != nil {
-			a.setMQTTState(mqttConnecting, "MQTT subscribe failed: "+sub.Error().Error())
+		subOK := sub.WaitTimeout(15 * time.Second)
+		if subErr := sub.Error(); !subOK || subErr != nil {
+			reason := "timeout"
+			if subErr != nil {
+				reason = subErr.Error()
+			}
+			client.Disconnect(250)
+			attempt++
+			if !loggedFailure {
+				a.setMQTTState(mqttConnecting, "subscribe failed, retrying: "+reason)
+				loggedFailure = true
+			}
+			select {
+			case <-time.After(mqttBackoff(attempt)):
+			case <-a.stop:
+				return
+			}
+			continue
 		}
 
 		attempt = 0
