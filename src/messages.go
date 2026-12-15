@@ -238,16 +238,13 @@ func (a *App) saveSlotMessages(i int) {
 	if a.dirs.state == "" || a.devKey == "" || s.histSource == "" {
 		return
 	}
-	var msgs []*message
+	msgs := make([]*message, 0)
 	for _, list := range [][]*line{s.cleared, s.lines} {
 		for _, l := range list {
 			if l.msg != nil {
 				msgs = append(msgs, l.msg)
 			}
 		}
-	}
-	if len(msgs) == 0 {
-		return
 	}
 	if len(msgs) > maxMessageHistory {
 		msgs = msgs[len(msgs)-maxMessageHistory:]

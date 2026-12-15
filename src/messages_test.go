@@ -247,6 +247,28 @@ func TestMessageHistoryLimit(t *testing.T) {
 	}
 }
 
+func TestMessageHistoryEmptyWriteClearsStaleFile(t *testing.T) {
+	app, src := stateApp(t)
+	app.addMsg(1, &message{Timestamp: 1700000000, Sender: "bob", Message: "hello"})
+	path := app.dirs.stateFile(app.devKey, "messages", src)
+	if got := readMessages(path); len(got) != 1 {
+		t.Fatalf("initial file entries = %d, want 1", len(got))
+	}
+
+	app.slots[1].lines = nil
+	app.saveSlotMessages(1)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != "[]" {
+		t.Fatalf("empty history file = %q, want []", string(b))
+	}
+	if next := reloadState(t, app, src); len(next.slots[1].lines) != 0 {
+		t.Fatalf("reloaded lines = %q, want none", next.slots[1].texts())
+	}
+}
+
 func TestMessageHistoryLoadTrims(t *testing.T) {
 	app, src := stateApp(t)
 	path := app.dirs.stateFile(app.devKey, "messages", src)
