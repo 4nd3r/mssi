@@ -454,6 +454,77 @@ func TestChannelSendDefaultScopeNoCommands(t *testing.T) {
 	}
 }
 
+// TestChannelSendScopeClearFailureReported: a failed temporary-scope clear is
+// logged as a WARN while the send itself remains successful.
+func TestChannelSendScopeClearFailureReported(t *testing.T) {
+	host, dev := net.Pipe()
+	t.Cleanup(func() { host.Close(); dev.Close() })
+	link := NewLink(host)
+	go link.Run()
+	var mu sync.Mutex
+	var got [][]byte
+	go func() {
+		parser := companion.NewFrameParser()
+		buf := make([]byte, 512)
+		for {
+			n, err := dev.Read(buf)
+			if err != nil {
+				return
+			}
+			for _, f := range parser.Feed(buf[:n]) {
+				mu.Lock()
+				got = append(got, append([]byte(nil), f.Data...))
+				mu.Unlock()
+				if len(f.Data) == 2 && f.Data[0] == companion.CmdSetFloodScopeKey && f.Data[1] == 0 {
+					dev.Write(mustFrame(companion.FrameTypeIncoming,
+						companion.ErrResponse{HasErrorCode: true, ErrorCode: companion.ErrCodeIllegalArg}.ToBytes()))
+					continue
+				}
+				dev.Write(mustFrame(companion.FrameTypeIncoming, []byte{companion.RespOk}))
+			}
+		}
+	}()
+	app := testApp()
+	app.link = link
+	app.channels = []chanInfo{{Idx: 0, Name: "Public"}, {Idx: 1, Name: "KVLT"}}
+	app.scopes = &scopeConfig{byChan: map[string]string{"KVLT": "#tartu"}}
+	key := meshcore.DeriveRegionKey("#ee")
+	app.defScope = "#ee"
+	app.defKey = key[:]
+	app.slots[1].target = &target{kind: "channel", name: "KVLT", chIdx: 1}
+	app.send(1, "hi")
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(got)
+		mu.Unlock()
+		if n >= 3 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	mu.Lock()
+	n := len(got)
+	mu.Unlock()
+	if n != 3 {
+		t.Fatalf("commands = %d, want 3 (set, send, clear)", n)
+	}
+	for time.Now().Before(deadline) {
+		select {
+		case <-app.updates.wake:
+			for _, f := range app.updates.take() {
+				f()
+			}
+		case <-time.After(10 * time.Millisecond):
+		}
+		if strings.Contains(strings.Join(app.slots[0].texts(), "|"), "WARN scope clear failed:") {
+			return
+		}
+	}
+	t.Fatalf("control slot = %q, want scope clear warning", app.slots[0].texts())
+}
+
 // drainPost runs closures posted by a goroutine (send completion).
 func drainPost(t *testing.T, app *App) { runUpdates(t, app) }
 

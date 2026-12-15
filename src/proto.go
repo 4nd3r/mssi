@@ -328,7 +328,11 @@ func (a *App) send(i int, text string) {
 					err = fmt.Errorf("scope: %w", e)
 					break
 				}
-				defer a.clearSendScope()
+				defer func() {
+					if e := a.clearSendScope(); e != nil {
+						a.post(func() { a.logWarn("scope", "clear failed: %v", e) })
+					}
+				}()
 			}
 			// Firmware answers CMD_SEND_CHANNEL_TXT_MSG with RESP_CODE_OK;
 			// other builds/docs use RESP_CODE_SENT, so accept both.
@@ -534,9 +538,10 @@ func (a *App) setSendScope(chIdx int) (bool, error) {
 
 // clearSendScope drops the temporary scope override, restoring the device
 // default for everything that follows.
-func (a *App) clearSendScope() {
-	_, _ = a.link.Request(companion.SetFloodScopeCommand{}.ToBytes(),
+func (a *App) clearSendScope() error {
+	_, err := a.link.Request(companion.SetFloodScopeCommand{}.ToBytes(),
 		5*time.Second, companion.RespOk, companion.RespErr)
+	return err
 }
 
 // scopeKey resolves a configured scope name to its region key. The device's
