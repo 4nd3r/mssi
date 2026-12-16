@@ -232,7 +232,7 @@ func TestManualTrafficDoesNotReserveKeys(t *testing.T) {
 func TestFullSlotsKeepTrafficInSource(t *testing.T) {
 	app := listTestApp()
 	for i := 1; i < len(app.slots); i++ {
-		app.slots[i].target = &target{kind: dmKind, name: "dummy", prefix: [6]byte{byte(i)}}
+		app.setSlotSource(i, &target{kind: dmKind, name: "dummy", prefix: [6]byte{byte(i)}})
 	}
 	app.channelMessage(0, 1000, 2, "bob: stored")
 	src := app.findSource(channelSourceKey(0))
@@ -240,12 +240,19 @@ func TestFullSlotsKeepTrafficInSource(t *testing.T) {
 		t.Fatalf("channel message was not kept in source: %+v", src)
 	}
 	app.slots[1] = newSlot()
+	app.channelMessage(0, 2000, 2, "bob: two")
+	if app.slots[1].source != src {
+		t.Fatal("new traffic did not bind the background source after a slot freed")
+	}
+	if len(src.lines) != 2 {
+		t.Fatalf("source lines = %d, want 2", len(src.lines))
+	}
 	app.cur = 0
 	app.openChannel(0)
 	if app.cur != 1 {
 		t.Fatalf("openChannel focused %d, want 1", app.cur)
 	}
-	if len(app.slots[1].lines) != 1 {
-		t.Fatalf("buffered line missing after open: %q", app.slots[1].texts())
+	if len(app.slots[1].lines) != 2 {
+		t.Fatalf("buffered lines missing after open: %q", app.slots[1].texts())
 	}
 }
