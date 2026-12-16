@@ -11,7 +11,7 @@
 I wanted to call it `messi`, like `irssi`, but football is not my kink.
 We can still call it that. The `e` is just invisible.
 
-I pointed a clanker at the problem and had it build a terminal
+I pointed AI at the problem and had it build a terminal
 [MeshCore](https://meshcore.io) companion client **for me**. The idea was to
 simplify talking to multiple nodes and channels, and stop keeping a network
 analyzer open all the time just to see whether my packets made it onto the air.
