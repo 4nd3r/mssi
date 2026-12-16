@@ -23,7 +23,7 @@ same itch for you that it scratched for me. I'll keep prompting this codebase as
 long as I'm using it, and see where it goes. Maybe something better comes along,
 and that's fine too.
 
-[Enter the Void](src/)
+[Enter the Void](src/README.md)
 
 73
 
