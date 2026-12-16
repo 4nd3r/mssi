@@ -498,12 +498,12 @@ style fixes to larger changes.
 
 ## Releases
 
-Pushing an annotated `v*` tag runs the release workflow: it tests the tree,
-builds `mssi-linux-amd64` with its SHA-256 checksum, and publishes a GitHub
-Release. The tag subject becomes the release title and the tag body becomes
-the release notes:
+Pushing a signed annotated `v*` tag runs the release workflow: it verifies the
+tag signature, tests the tree, builds `mssi-linux-amd64` with its SHA-256
+checksum, and publishes a GitHub Release. The tag subject becomes the release
+title and the tag body becomes the release notes:
 
 ```sh
-git tag -a v0.1.0 -m "mssi v0.1.0" -m "- first public release"
+git tag -s v0.1.0 -m "mssi v0.1.0" -m "- first public release"
 git push origin v0.1.0
 ```

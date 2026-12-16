@@ -21,10 +21,20 @@ jobs:
           go-version-file: src/go.mod
           cache-dependency-path: src/go.sum
 
-      - name: Validate annotated tag
+      - name: Validate signed annotated tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" != tag ]; then
-            echo "release tag $GITHUB_REF_NAME must be annotated" >&2
+          ref="refs/tags/$GITHUB_REF_NAME"
+          if [ "$(git cat-file -t "$ref")" != tag ]; then
+            echo "release tag $GITHUB_REF_NAME must be annotated and signed" >&2
+            exit 1
+          fi
+          sha=$(git rev-parse "$ref")
+          verified=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq .verification.verified)
+          if [ "$verified" != true ]; then
+            reason=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq .verification.reason)
+            echo "release tag $GITHUB_REF_NAME signature is not verified (reason: $reason)" >&2
             exit 1
           fi
 
