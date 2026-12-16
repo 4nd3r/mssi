@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -674,7 +675,6 @@ func TestSmoke(t *testing.T) {
 		{"> l", lall, true},
 		{"3 bob>", bob, true},
 		{"AABB,CCDD", bob, true},
-		{"A", bob, true},
 		{"3 bob!", mode, true},
 		{"3 bob#", reqmode, true},
 		{"4 rpt!", login, true},
@@ -708,6 +708,13 @@ func TestSmoke(t *testing.T) {
 			t.Errorf("FAIL %s%s", word, c.needle)
 			ok = false
 		}
+	}
+
+	if ackLine := regexp.MustCompile(`fakedev\s*hey\s*bob\s*A(?:[^A-Za-z]|$)`); !ackLine.MatchString(smokeStrip(bob)) {
+		t.Error("FAIL has ACK meta A on hey bob line")
+		ok = false
+	} else {
+		t.Log("PASS has ACK meta A on hey bob line")
 	}
 
 	lallTxt := smokeNoSpace(smokeStrip(lall))
