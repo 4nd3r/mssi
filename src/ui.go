@@ -48,6 +48,8 @@ func (a *App) Run() error {
 			// No reconnect support: tell the user and leave the UI.
 			a.logWarn("link", "closed")
 			a.quit = true
+		case <-a.signals:
+			a.quit = true
 		}
 		if a.dirty {
 			a.render()

@@ -8,6 +8,8 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/gdamore/tcell/v2"
 )
@@ -29,6 +31,10 @@ func fatal(module string, err error) {
 }
 
 func main() {
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGTERM)
+	defer signal.Stop(sigs)
+
 	logStderr(levelInfo, "mssi", "%s", buildInfo())
 	d := newDirs()
 	if err := d.ensure(); err != nil {
@@ -68,6 +74,7 @@ func main() {
 	scr.EnableFocus() // focus loss clears the hover leaders
 
 	app := NewApp(scr, link, d, cfg)
+	app.signals = sigs
 	app.logInfo("mssi", "%s", buildInfo())
 	app.logInfo("link", "connecting to %s", target)
 	app.render() // show "connecting" while Init waits for the device

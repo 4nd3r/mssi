@@ -7,6 +7,7 @@
 package main
 
 import (
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -202,8 +203,9 @@ type App struct {
 	manualDMs   map[[32]byte]bool // contact public keys with "manual"
 	self        string
 
-	quit  bool
-	dirty bool
+	quit    bool
+	dirty   bool
+	signals <-chan os.Signal // SIGTERM channel; quitting is handled in Run
 
 	stop     chan struct{} // closed by Stop to unwind MQTT and other loops
 	stopOnce sync.Once

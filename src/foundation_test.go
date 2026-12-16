@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"io"
 	"net"
+	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -195,6 +197,39 @@ func TestRunExitsOnLinkLoss(t *testing.T) {
 	joined := strings.Join(app.slots[0].texts(), "|")
 	if !strings.Contains(joined, "link closed") {
 		t.Fatalf("control slot = %q, want a link-closed note", joined)
+	}
+	scr.Fini()
+}
+
+// TestRunExitsOnSigterm: SIGTERM quits through the same path as Ctrl+Q.
+func TestRunExitsOnSigterm(t *testing.T) {
+	scr := tcell.NewSimulationScreen("UTF-8")
+	if err := scr.Init(); err != nil {
+		t.Fatal(err)
+	}
+	scr.SetSize(40, 5)
+	host, dev := net.Pipe()
+	defer dev.Close()
+	link := NewLink(host)
+	go link.Run()
+	defer link.Close()
+
+	app := testApp()
+	app.scr = scr
+	app.link = link
+	sigs := make(chan os.Signal, 1)
+	app.signals = sigs
+	done := make(chan error, 1)
+	go func() { done <- app.Run() }()
+
+	sigs <- syscall.SIGTERM
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run returned %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("UI loop did not exit on SIGTERM")
 	}
 	scr.Fini()
 }
