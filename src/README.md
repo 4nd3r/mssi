@@ -402,9 +402,11 @@ Right-aligned on the first wrapped row. Order `A`, `<n>h`, `<n>r`, `<n>o`,
 | `<scope>` | region label (`#tartu`, hex transport code) or nothing when unscoped | packet transport code, recomputed per known region |
 | `Q` | already in the companion's offline queue when `mssi` connected (startup drain). Messages drained later are live. Rightmost because queued messages usually have no scope | startup `CMD_SYNC_NEXT_MESSAGE` drain |
 
-Our own channel messages store the scope they were sent with (including the
-device default, and nothing when unscoped), so history written under mixed
-scopes remains readable.
+Own messages show no meta until there is at least one of `A`, `<n>r`, or
+`<n>o` (ack, heard repeat, or MQTT observer). Our own channel messages store
+the scope they were sent with (including the device default, and nothing when
+unscoped), so history written under mixed scopes remains readable and the scope
+appears once evidence makes the meta visible.
 
 ## Logging
 

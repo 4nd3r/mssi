@@ -98,6 +98,11 @@ func (l *line) metaParts() (text string, ranges [][2]int) {
 	if m == nil {
 		return "", nil
 	}
+	// Own sends stay meta-less until there is evidence they got out: an ACK,
+	// a heard repeat, or an MQTT observer.
+	if m.Own && !m.Acked && m.Reps == 0 && m.Obs == 0 {
+		return "", nil
+	}
 	obsStart, obsEnd := -1, -1
 	var b strings.Builder
 	add := func(part string) int {

@@ -563,8 +563,12 @@ func TestOwnChannelMessageScope(t *testing.T) {
 	if last.msg == nil || last.msg.Scope != "#tartu" {
 		t.Fatalf("own message scope = %+v, want #tartu", last.msg)
 	}
-	if got := last.meta(); !strings.HasSuffix(got, "#tartu") {
-		t.Fatalf("meta = %q, want the scope", got)
+	if got := last.meta(); got != "" {
+		t.Fatalf("own meta without evidence = %q, want empty", got)
+	}
+	last.msg.Reps = 1
+	if got := last.meta(); got != "1r #tartu" {
+		t.Fatalf("own meta with repeat = %q, want the stored scope", got)
 	}
 
 	// ctrl+s override to unscoped: the message records no scope.

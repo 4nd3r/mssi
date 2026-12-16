@@ -33,6 +33,12 @@ func TestLineMeta(t *testing.T) {
 		{line{msg: &message{Hops: hp(0)}}, "0h"},
 		{line{msg: &message{}}, ""}, // MQTT-only: no hop count
 		{line{msg: &message{Scope: "#tartu", Obs: 2}}, "2o #tartu"},
+		// Own messages hide all meta until ACK, repeat or observer evidence.
+		{line{msg: &message{Own: true, Scope: "#tartu"}}, ""},
+		{line{msg: &message{Own: true, Hops: hp(2), Scope: "#tartu", Queued: true}}, ""},
+		{line{msg: &message{Own: true, Scope: "#tartu", Reps: 3}}, "3r #tartu"},
+		{line{msg: &message{Own: true, Scope: "#tartu", Obs: 2}}, "2o #tartu"},
+		{line{msg: &message{Own: true, Scope: "#tartu", Acked: true}}, "A #tartu"},
 	}
 	for _, c := range cases {
 		if got := c.l.meta(); got != c.want {
