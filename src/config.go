@@ -60,7 +60,7 @@ type scopeConfig struct {
 	entries   []scopeEntry // scopes in file order
 	byChan    map[string]string
 	known     []meshcore.Region // one per scope, in file order
-	mqtt      string            // observer broker address, e.g. mqtt.meshcore.ee
+	mqtt      string            // observer broker address, e.g. mqtt.example.com
 	device    string            // default connection target when no argument is given
 	open      []string          // slots opened (and pinned) at startup
 	manual    []string          // channels/contacts that never open a slot on activity

@@ -155,7 +155,7 @@ func TestInitStartup(t *testing.T) {
 func TestNewAppWiring(t *testing.T) {
 	cfg := newScopeConfig()
 	cfg.debug = true
-	cfg.mqtt = "broker.example"
+	cfg.mqtt = "mqtt.example.com"
 	app := NewApp(nil, nil, dirs{state: "/tmp/x"}, cfg)
 	if !app.debug || app.scopes != cfg {
 		t.Fatalf("debug=%v scopes=%p cfg=%p", app.debug, app.scopes, cfg)

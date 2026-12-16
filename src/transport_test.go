@@ -14,7 +14,7 @@ func TestClassifyTransport(t *testing.T) {
 		{"aa:bb:cc:dd:ee:ff", transportBLE},
 		{"192.168.1.50", transportTCP},
 		{"192.168.1.50:5001", transportTCP},
-		{"broker.example", transportTCP},
+		{"mqtt.example.com", transportTCP},
 	}
 	for _, c := range cases {
 		if got := classifyTransport(c.arg); got != c.want {

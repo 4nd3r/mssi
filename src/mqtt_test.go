@@ -14,18 +14,18 @@ import (
 // unset, the config value is used.
 func TestMQTTEnvOverride(t *testing.T) {
 	app := testApp()
-	app.scopes = &scopeConfig{mqtt: "cfg.example"}
-	t.Setenv("MSSI_MQTT", " env.example:1884 ")
-	if got := app.mqttAddr(); got != "env.example:1884" {
+	app.scopes = &scopeConfig{mqtt: "mqtt.example.com"}
+	t.Setenv("MSSI_MQTT", " mqtt.example.com:1884 ")
+	if got := app.mqttAddr(); got != "mqtt.example.com:1884" {
 		t.Fatalf("mqttAddr = %q, want env override", got)
 	}
 	t.Setenv("MSSI_MQTT", "")
-	if got := app.mqttAddr(); got != "cfg.example" {
+	if got := app.mqttAddr(); got != "mqtt.example.com" {
 		t.Fatalf("mqttAddr = %q, want config fallback", got)
 	}
 	app.scopes = nil
-	t.Setenv("MSSI_MQTT", "env.example")
-	if got := app.mqttAddr(); got != "env.example" {
+	t.Setenv("MSSI_MQTT", "mqtt.example.com")
+	if got := app.mqttAddr(); got != "mqtt.example.com" {
 		t.Fatalf("mqttAddr = %q, want env without config", got)
 	}
 }

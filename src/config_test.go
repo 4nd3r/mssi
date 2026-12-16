@@ -43,8 +43,8 @@ func TestLoadConfig(t *testing.T) {
 }
 
 func TestLoadConfigMQTT(t *testing.T) {
-	cfg := mustConfig(t, writeConfig(t, `{"mqtt": "mqtt.meshcore.ee", "scopes": {"": ["Public"]}}`))
-	if cfg.mqtt != "mqtt.meshcore.ee" {
+	cfg := mustConfig(t, writeConfig(t, `{"mqtt": "mqtt.example.com", "scopes": {"": ["Public"]}}`))
+	if cfg.mqtt != "mqtt.example.com" {
 		t.Errorf("mqtt = %q", cfg.mqtt)
 	}
 	if sc, ok := cfg.channelScope("Public"); !ok || sc != "" {
