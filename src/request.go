@@ -41,6 +41,7 @@ var requestVerbs = []requestVerb{
 type pendingRequest struct {
 	prefix [6]byte
 	label  string
+	offset uint16 // request-specific offset (neighbours)
 }
 
 // findRequestVerb matches a request-mode token: the one-letter key or the full
@@ -87,12 +88,21 @@ func (a *App) runRequest(i int, text string) {
 	case "t":
 		a.doTelemetry(a.slots[i])
 	case "a":
-		a.doBinaryReq(a.slots[i], "acl", meshcore.BuildRequest(meshcore.ReqTypeGetAccessList, [4]byte{}))
+		a.doBinaryReq(a.slots[i], "acl", meshcore.BuildRequest(meshcore.ReqTypeGetAccessList, [4]byte{}), 0)
 	case "i":
 		a.doInfo(a.slots[i])
 	case "n":
+		var offset uint16
+		if s := strings.TrimSpace(arg); s != "" {
+			v, err := strconv.ParseUint(s, 10, 16)
+			if err != nil {
+				a.logWarn("ui", "neighbours: bad offset %q", s)
+				return
+			}
+			offset = uint16(v)
+		}
 		a.doBinaryReq(a.slots[i], "neighbours", meshcore.BuildNeighboursRequest(
-			meshcore.NeighboursRequest{Count: 255, Offset: 0, OrderBy: 0, PrefixLen: 6}, [4]byte{}))
+			meshcore.NeighboursRequest{Count: 255, Offset: offset, OrderBy: 0, PrefixLen: 6}, [4]byte{}), offset)
 	case "r":
 		a.doAnonReq(a.slots[i], "regions", meshcore.AnonReqTypeRegions)
 	case "o":
@@ -286,8 +296,9 @@ func (a *App) doInfo(s *slot) {
 }
 
 // doBinaryReq sends a CMD_SEND_BINARY_REQ and remembers the tag from RESP_SENT
-// so the matching PUSH_CODE_BINARY_RESPONSE can be labelled and routed.
-func (a *App) doBinaryReq(s *slot, label string, reqData []byte) {
+// so the matching PUSH_CODE_BINARY_RESPONSE can be labelled and routed. offset
+// is kept for replies whose rows are numbered from it (neighbours).
+func (a *App) doBinaryReq(s *slot, label string, reqData []byte, offset uint16) {
 	c, ok := a.requestContact(s, label)
 	if !ok {
 		return
@@ -310,13 +321,13 @@ func (a *App) doBinaryReq(s *slot, label string, reqData []byte) {
 			a.logDebug("mesh", "%s request sent to %s tag=%08x", label, a.contactName(prefix), tag)
 			if data, ok := a.earlyReqs[tag]; ok {
 				delete(a.earlyReqs, tag)
-				a.requestResultLines(prefix, formatBinaryReply(label, data))
+				a.requestResultLines(prefix, a.formatBinaryReply(label, data, offset))
 				return
 			}
 			if a.pendingReqs == nil {
 				a.pendingReqs = make(map[uint32]pendingRequest)
 			}
-			a.pendingReqs[tag] = pendingRequest{prefix: prefix, label: label}
+			a.pendingReqs[tag] = pendingRequest{prefix: prefix, label: label, offset: offset}
 		})
 	}()
 }
@@ -381,7 +392,7 @@ func (a *App) doAnonReq(s *slot, label string, reqType byte) {
 			a.logDebug("mesh", "%s request sent to %s tag=%08x", label, a.contactName(prefix), tag)
 			if data, ok := a.earlyReqs[tag]; ok {
 				delete(a.earlyReqs, tag)
-				a.requestResultLines(prefix, formatBinaryReply(label, data))
+				a.requestResultLines(prefix, a.formatBinaryReply(label, data, 0))
 				return
 			}
 			if a.pendingReqs == nil {
@@ -612,7 +623,7 @@ func (a *App) doMMA(s *slot, arg string) {
 		to = uint32(v)
 	}
 	req := meshcore.BuildAvgMinMaxRequest(meshcore.AvgMinMaxRequest{StartSecsAgo: from, EndSecsAgo: to})
-	a.doBinaryReq(s, "mma", req)
+	a.doBinaryReq(s, "mma", req, 0)
 }
 
 // doDiscover sends a CMD_SEND_PATH_DISCOVERY_REQ; the reply is
@@ -805,7 +816,8 @@ func lppTypeName(t byte) string {
 
 // formatBinaryReply decodes the raw reply of a binary/anon request into
 // human-readable lines, falling back to raw uppercase hex on parse failure.
-func formatBinaryReply(label string, data []byte) []string {
+// offset is the request's starting index for numbered replies (neighbours).
+func (a *App) formatBinaryReply(label string, data []byte, offset uint16) []string {
 	raw := []string{strings.ToUpper(hex.EncodeToString(data))}
 	switch label {
 	case "acl":
@@ -828,11 +840,12 @@ func formatBinaryReply(label string, data []byte) []string {
 			return raw
 		}
 		lines := make([]string, 0, len(r.Neighbours))
-		for _, n := range r.Neighbours {
-			lines = append(lines, fmt.Sprintf("%s heard=%ds snr=%gdB",
-				strings.ToUpper(hex.EncodeToString(n.Prefix)), n.HeardSecsAgo, float64(n.SNR)/4))
+		for i, n := range r.Neighbours {
+			var prefix [6]byte
+			copy(prefix[:], n.Prefix)
+			lines = append(lines, fmt.Sprintf("%d %s %gdB",
+				int(offset)+i, a.contactName(prefix), float64(n.SNR)/4))
 		}
-		sort.Strings(lines)
 		return append([]string{fmt.Sprintf("total %d", r.Total)}, lines...)
 	case "regions":
 		r, err := meshcore.ParseAnonRegionsReply(data)
@@ -908,7 +921,7 @@ func formatPath(pathLen byte, path []byte) string {
 func (a *App) binaryResponse(c companion.PushBinaryResp) {
 	if p, ok := a.pendingReqs[c.Tag]; ok {
 		delete(a.pendingReqs, c.Tag)
-		a.requestResultLines(p.prefix, formatBinaryReply(p.label, c.ResponseData))
+		a.requestResultLines(p.prefix, a.formatBinaryReply(p.label, c.ResponseData, p.offset))
 		return
 	}
 	if a.earlyReqs == nil {

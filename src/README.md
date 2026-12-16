@@ -178,7 +178,7 @@ is local and sends nothing to the companion.
 | `t` | `telemetry` | fetch Cayenne-LPP telemetry | sorted `channelN type value` lines (LPP order is not deterministic) |
 | `a` | `acl` | fetch repeater ACL (admin) | sorted `<prefix> <role>[ alerts_lo/hi]` |
 | `i` | `info` | show locally stored contact fields | `field value` lines: public_key, type, flags, favourite, manual, path, path_len, last_advert, lat, lon, last_mod. Timestamps are `YYYY-MM-DD HH:MM:SS` local time, or `never` for 0 |
-| `n` | `neighbours` | fetch neighbours list | `total N`, then sorted `<prefix> heard=Ns snr=XdB` rows |
+| `n` | `neighbours` | fetch neighbours list with optional 0-based `[offset]` (default 0) | `total N`, then `<index> <name or prefix> <snr>dB` rows in server order; numbering starts at the requested offset, prefixes resolved from contacts when known |
 | `r` | `regions` | fetch region names | sorted region names, one per line |
 | `o` | `owner` | fetch owner info | owner text lines, split on newlines and order preserved |
 | `c` | `clock` | fetch clock | time as `YYYY-MM-DD HH:MM:SS` local time, or `never` for 0 |

@@ -678,10 +678,33 @@ func TestRemainingRequestVerbsSend(t *testing.T) {
 
 	c = run("n")
 	if c[0] != companion.CmdSendBinaryReq || len(c) != 33+11 || c[33] != 0x06 ||
-		c[34] != 0 || c[35] != 255 {
+		c[34] != 0 || c[35] != 255 || c[36] != 0 || c[37] != 0 {
 		t.Fatalf("neighbours command = %x", c)
 	}
 	runUpdates(t, app)
+	c = run("n 10")
+	if c[0] != companion.CmdSendBinaryReq || len(c) != 33+11 || c[33] != 0x06 ||
+		c[36] != 10 || c[37] != 0 {
+		t.Fatalf("neighbours offset command = %x", c)
+	}
+	runUpdates(t, app)
+	c = run("n 300")
+	if c[0] != companion.CmdSendBinaryReq || len(c) != 33+11 ||
+		c[36] != 0x2c || c[37] != 0x01 {
+		t.Fatalf("neighbours high offset command = %x", c)
+	}
+	runUpdates(t, app)
+	app.input = []rune("n 65536")
+	app.curPos = len(app.input)
+	app.submit()
+	select {
+	case c := <-cmds:
+		t.Fatalf("invalid neighbours offset sent command = %x", c)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if got := strings.Join(app.slots[0].texts(), "|"); !strings.Contains(got, "neighbours: bad offset") {
+		t.Fatalf("control = %q, want bad offset warning", got)
+	}
 
 	c = run("m 60 10")
 	if c[0] != companion.CmdSendBinaryReq || len(c) != 33+11 || c[33] != 0x04 ||
@@ -714,7 +737,10 @@ func TestRemainingRequestVerbsSend(t *testing.T) {
 // are buffered.
 func TestBinaryAndDiscoveryReplies(t *testing.T) {
 	app := testApp()
-	app.contacts = []contact{{Name: "rpt", Pub: pub(9), Type: advTypeRepeater}}
+	app.contacts = []contact{
+		{Name: "rpt", Pub: pub(9), Type: advTypeRepeater},
+		{Name: "alice", Pub: pub(0xaa), Type: advTypeChat},
+	}
 	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
 	app.cur = 1
 	prefix := [6]byte{9, 9, 9, 9, 9, 9}
@@ -726,13 +752,17 @@ func TestBinaryAndDiscoveryReplies(t *testing.T) {
 		5: {prefix: prefix, label: "clock"},
 		6: {prefix: prefix, label: "mma"},
 		7: {prefix: prefix, label: "acl"}, // malformed fallback
+		8: {prefix: prefix, label: "neighbours", offset: 10},
 	}
 	acl := meshcore.BuildAccessListReply([]meshcore.ACLEntry{
 		{Prefix: [6]byte{1, 1, 1, 1, 1, 1}, Permissions: meshcore.PermACLAdmin},
 		{Prefix: [6]byte{2, 2, 2, 2, 2, 2}, Permissions: meshcore.PermACLReadOnly | meshcore.PermRecvAlertsLo},
 	})
 	neigh := meshcore.BuildNeighboursReply(meshcore.NeighboursReply{Total: 2, Neighbours: []meshcore.Neighbour{
+		{Prefix: []byte{0xbb, 0xbb, 0xbb, 0xbb, 0xbb, 0xbb}, HeardSecsAgo: 5, SNR: 8},
 		{Prefix: []byte{0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa}, HeardSecsAgo: 123, SNR: -20},
+	}})
+	neighPage := meshcore.BuildNeighboursReply(meshcore.NeighboursReply{Total: 12, Neighbours: []meshcore.Neighbour{
 		{Prefix: []byte{0xbb, 0xbb, 0xbb, 0xbb, 0xbb, 0xbb}, HeardSecsAgo: 5, SNR: 8},
 	}})
 	regions := meshcore.BuildAnonRegionsReply(meshcore.AnonRegionsReply{Clock: 1700, Regions: []string{"*", "tartu"}})
@@ -742,7 +772,7 @@ func TestBinaryAndDiscoveryReplies(t *testing.T) {
 		{Channel: 1, Type: meshcore.LPPTemperature, Min: 10, Max: 20, Avg: 15},
 	}})
 	for tag, data := range map[uint32][]byte{
-		1: acl, 2: neigh, 3: regions, 4: owner, 5: clock, 6: mma, 7: {0x01, 0x02, 0x03},
+		1: acl, 2: neigh, 3: regions, 4: owner, 5: clock, 6: mma, 7: {0x01, 0x02, 0x03}, 8: neighPage,
 	} {
 		app.handlePush(companion.Response{
 			Code: companion.PushBinaryResponse,
@@ -763,8 +793,9 @@ func TestBinaryAndDiscoveryReplies(t *testing.T) {
 	for _, want := range []string{
 		" rpt 010101010101 admin",
 		" rpt 020202020202 read-only alerts_lo",
-		" rpt AAAAAAAAAAAA heard=123s snr=-5dB",
-		" rpt BBBBBBBBBBBB heard=5s snr=2dB",
+		" rpt 0 BBBBBBBBBBBB 2dB",
+		" rpt 1 alice -5dB",
+		" rpt 10 BBBBBBBBBBBB 2dB",
 		" rpt total 2",
 		" rpt *", " rpt tartu",
 		" rpt second", " rpt first",
@@ -788,8 +819,11 @@ func TestBinaryAndDiscoveryReplies(t *testing.T) {
 	if a, b := strings.Index(got, " rpt second"), strings.Index(got, " rpt first"); a < 0 || b < 0 || a > b {
 		t.Errorf("multiline owner values lost order: %q", got)
 	}
-	if a, b := strings.Index(got, " rpt total 2"), strings.Index(got, " rpt AAAAAAAAAAAA"); a < 0 || b < 0 || a > b {
-		t.Errorf("neighbours header must come before sorted rows: %q", got)
+	if a, b := strings.Index(got, " rpt total 2"), strings.Index(got, " rpt 0 BBBBBBBBBBBB"); a < 0 || b < 0 || a > b {
+		t.Errorf("neighbours header must come before rows: %q", got)
+	}
+	if a, b := strings.Index(got, " rpt 0 BBBBBBBBBBBB"), strings.Index(got, " rpt 1 alice"); a < 0 || b < 0 || a > b {
+		t.Errorf("neighbours rows must keep server order: %q", got)
 	}
 	// An early binary reply (unknown tag) is buffered.
 	app.handlePush(companion.Response{
