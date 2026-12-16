@@ -89,7 +89,11 @@ func (a *App) markAck(l *line, code uint32) {
 }
 
 // ackConfirmed handles PUSH_CODE_SEND_CONFIRMED for one of our DMs.
-func (a *App) ackConfirmed(code uint32) {
+func (a *App) ackConfirmed(code uint32) { a.ackSeen(code) }
+
+// ackSeen marks the pending DM line for an ACK code, or remembers the code as
+// early when its line has not been created yet.
+func (a *App) ackSeen(code uint32) {
 	if l, ok := a.pendingAck[code]; ok {
 		a.logDebug("ack", "ack=%08x result=matched", code)
 		if l.msg != nil && !l.msg.Acked {
@@ -135,21 +139,9 @@ func (a *App) rxLog(r companion.Response) {
 
 // ackRx marks a DM as ACKed when an ACK packet for it is heard in the RX log.
 func (a *App) ackRx(pkt *meshcore.Packet) {
-	code, ok := ackCode(pkt)
-	if !ok {
-		return
+	if code, ok := ackCode(pkt); ok {
+		a.ackSeen(code)
 	}
-	if l, ok := a.pendingAck[code]; ok {
-		a.logDebug("ack", "ack=%08x result=matched", code)
-		if l.msg != nil && !l.msg.Acked {
-			l.msg.Acked = true
-			a.saveSourceMessages(l.owner)
-			a.dirty = true
-		}
-		return
-	}
-	a.logDebug("ack", "ack=%08x result=early", code)
-	a.setEarlyAck(code)
 }
 
 // ackCode extracts the 4-byte ACK checksum from a plain or multipart ACK.
