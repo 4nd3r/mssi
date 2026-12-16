@@ -184,14 +184,14 @@ is local and sends nothing to the companion.
 | command | effect |
 |---|---|
 | `p` | discover the path and apply the received-via path to the contact |
-| `p reset` | reset the contact path to flood |
-| `p advert` | apply the cached advert path to the contact |
+| `p r` | reset the contact path to flood |
+| `p a` | apply the cached advert path to the contact |
 | `p 0` | set a known zero-hop direct path |
 | `p aabb,ccdd` | set explicit hops, same-width 1–3 byte hex hashes |
 
 `p` without arguments runs path discovery and writes the received-via path when
-the response arrives. `p advert` fetches the cached advert path with
-`CMD_GET_ADVERT_PATH` and applies it the same way. `p reset` sends
+the response arrives. `p a` fetches the cached advert path with
+`CMD_GET_ADVERT_PATH` and applies it the same way. `p r` sends
 `CMD_RESET_PATH`. Setting a path re-reads
 the contact with `GetContactByKey` and writes it back with
 `CMD_ADD_UPDATE_CONTACT` so other contact fields are preserved. Success is shown

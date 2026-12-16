@@ -471,8 +471,8 @@ func (a *App) writeContactPath(c contact, pathLen byte, path []byte) error {
 // doPath handles the request-mode "path" verb:
 //
 //	p          discover path and store it on the contact
-//	p reset    reset contact path to flood
-//	p advert   apply the cached advert path to the contact
+//	p r        reset contact path to flood
+//	p a        apply the cached advert path to the contact
 //	p 0        set known zero-hop path
 //	p a,b,...  set explicit hop path
 func (a *App) doPath(s *slot, arg string) {
@@ -507,7 +507,7 @@ func (a *App) doPath(s *slot, arg string) {
 		}()
 		return
 	}
-	if strings.EqualFold(arg, "reset") {
+	if strings.EqualFold(arg, "r") {
 		delete(a.pathApply, prefix)
 		go func() {
 			_, err := a.link.Request(
@@ -526,7 +526,7 @@ func (a *App) doPath(s *slot, arg string) {
 		}()
 		return
 	}
-	if strings.EqualFold(arg, "advert") {
+	if strings.EqualFold(arg, "a") {
 		delete(a.pathApply, prefix)
 		go func() {
 			res, err := a.link.Request(

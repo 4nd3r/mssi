@@ -502,7 +502,7 @@ func TestInfoRequest(t *testing.T) {
 	}
 }
 
-// TestPathAdvert: p advert fetches the cached advert path and writes it like a
+// TestPathAdvert: p a fetches the cached advert path and writes it like a
 // manual path change.
 func TestPathAdvert(t *testing.T) {
 	host, dev := net.Pipe()
@@ -550,7 +550,7 @@ func TestPathAdvert(t *testing.T) {
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 
-	app.input = []rune("p advert")
+	app.input = []rune("p a")
 	app.curPos = len(app.input)
 	app.submit()
 	if c := <-cmds; c[0] != companion.CmdGetAdvertPath || string(c[2:34]) != string(key[:]) {
@@ -859,7 +859,7 @@ func TestAnonRequestReplyPath(t *testing.T) {
 	}
 }
 
-// TestPathCommands: p reset / p 0 / p hops write the companion contact path and
+// TestPathCommands: p r / p 0 / p hops write the companion contact path and
 // update the local mirror and slot output; bad path strings are refused.
 func TestPathCommands(t *testing.T) {
 	host, dev := net.Pipe()
@@ -926,7 +926,7 @@ func TestPathCommands(t *testing.T) {
 	}
 
 	// Reset to flood.
-	submit("p reset")
+	submit("p r")
 	c := next()
 	if c[0] != companion.CmdResetPath {
 		t.Fatalf("reset command = %x", c)
