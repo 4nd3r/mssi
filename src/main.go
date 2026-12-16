@@ -86,8 +86,8 @@ func main() {
 		app.logInfo("mssi", "stopping running instance pid %d", stoppedPID)
 	}
 	app.logInfo("link", "connecting to %s", target)
-	app.render() // show "connecting" while Init waits for the device
-	app.logInfo("link", "connected")
+	app.render()                     // show "connecting" while Init waits for the device
+	app.logInfo("link", "connected") // transport is open; Init reads device state next
 	if err := app.Init(); err != nil {
 		scr.Fini()
 		fatal("link", err)
