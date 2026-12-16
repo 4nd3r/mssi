@@ -86,7 +86,11 @@ func (a *App) handleKey(e *tcell.EventKey) {
 	if e.Modifiers()&tcell.ModAlt != 0 {
 		if e.Key() == tcell.KeyRune {
 			if i := strings.IndexRune(slotKeys, unicode.ToLower(e.Rune())); i >= 0 {
-				a.switchSlot(i)
+				if i == a.cur {
+					a.goPrevSlot()
+				} else {
+					a.switchSlot(i)
+				}
 			}
 		}
 		return
@@ -199,10 +203,25 @@ func (a *App) switchSlot(i int) {
 	a.savePrompt()
 	a.slots[a.cur].histPos = 0
 	a.slots[a.cur].draft = ""
+	if i != a.cur {
+		a.prevSlot = a.cur + 1
+	}
 	a.cur = i
 	a.restorePrompt(i)
 	a.slots[i].activity = false
 	a.dirty = true
+}
+
+// goPrevSlot returns to the slot switched from last. With no known previous
+// slot, or if that slot is no longer open, it is a no-op.
+func (a *App) goPrevSlot() {
+	p := a.prevSlot - 1
+	if a.prevSlot == 0 || p == a.cur || p < 0 || p >= len(a.slots) ||
+		(p != 0 && a.slots[p].target == nil) {
+		a.prevSlot = 0
+		return
+	}
+	a.switchSlot(p)
 }
 
 // wheelScrollRows is how many transcript rows one wheel notch scrolls.

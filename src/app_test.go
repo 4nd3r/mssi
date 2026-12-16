@@ -935,6 +935,54 @@ func TestTabSlotSwitching(t *testing.T) {
 	}
 }
 
+// TestAltSlotTogglesBack: Alt+slot key on the active slot returns to the
+// previous slot, and repeating it toggles between the two.
+func TestAltSlotTogglesBack(t *testing.T) {
+	app := testApp()
+	app.slots[1].target = &target{kind: channelKind, name: "one"}
+
+	// No previous slot yet: Alt+` on the active control slot is a no-op.
+	app.handleKey(key(tcell.KeyRune, '`', tcell.ModAlt))
+	if app.cur != 0 {
+		t.Fatalf("Alt+` with no previous slot moved to %d", app.cur+1)
+	}
+	// Go to slot 1, then peek at control with Alt+` and return with Alt+`.
+	app.handleKey(key(tcell.KeyRune, '1', tcell.ModAlt))
+	if app.cur != 1 {
+		t.Fatalf("Alt+1 -> slot %d, want 1", app.cur+1)
+	}
+	app.handleKey(key(tcell.KeyRune, '`', tcell.ModAlt))
+	if app.cur != 0 {
+		t.Fatalf("Alt+` -> slot %d, want control", app.cur+1)
+	}
+	app.handleKey(key(tcell.KeyRune, '`', tcell.ModAlt))
+	if app.cur != 1 {
+		t.Fatalf("Alt+` again -> slot %d, want 1", app.cur+1)
+	}
+	// Pressing the active slot key itself also toggles back.
+	app.handleKey(key(tcell.KeyRune, '1', tcell.ModAlt))
+	if app.cur != 0 {
+		t.Fatalf("Alt+1 on active slot -> slot %d, want control", app.cur+1)
+	}
+}
+
+// TestAltSlotBackSkipsClosed: a closed previous slot is no longer a valid
+// return target.
+func TestAltSlotBackSkipsClosed(t *testing.T) {
+	app := testApp()
+	app.slots[1].target = &target{kind: channelKind, name: "one"}
+	app.handleKey(key(tcell.KeyRune, '1', tcell.ModAlt))
+	app.handleKey(key(tcell.KeyRune, '`', tcell.ModAlt))
+	if app.cur != 0 {
+		t.Fatalf("Alt+` -> slot %d, want control", app.cur+1)
+	}
+	app.closeSlot(1)
+	app.handleKey(key(tcell.KeyRune, '`', tcell.ModAlt))
+	if app.cur != 0 {
+		t.Fatalf("Alt+` after closing previous slot moved to %d", app.cur+1)
+	}
+}
+
 // TestAltSlotSelectionOnly: Alt+slot key selects a slot; Alt with a non-slot
 // key is consumed and does nothing; Ctrl+characters are not text input.
 func TestAltSlotSelectionOnly(t *testing.T) {

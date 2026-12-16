@@ -181,9 +181,10 @@ type App struct {
 	scr  tcell.Screen
 	link *Link
 
-	slots   []*slot
-	sources map[sourceKey]*source
-	cur     int
+	slots    []*slot
+	sources  map[sourceKey]*source
+	cur      int
+	prevSlot int // slot index + 1 that cur was switched from; 0 = unknown
 
 	input  []rune
 	curPos int

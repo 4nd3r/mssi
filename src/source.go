@@ -188,8 +188,14 @@ func (a *App) unbindSlot(i int) {
 		a.rememberSource(src)
 	}
 	*s = *newSlot()
+	if i == a.prevSlot-1 {
+		a.prevSlot = 0
+	}
 	if i == a.cur {
 		a.cur = 0
+		if a.prevSlot == 1 {
+			a.prevSlot = 0
+		}
 		a.restorePrompt(0)
 		a.slots[0].activity = false
 	}

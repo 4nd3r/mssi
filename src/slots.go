@@ -85,6 +85,7 @@ func (a *App) focusSlot(i int) {
 		a.savePrompt()
 		a.slots[a.cur].histPos = 0
 		a.slots[a.cur].draft = ""
+		a.prevSlot = a.cur + 1
 		a.cur = i
 		a.restorePrompt(i)
 	}

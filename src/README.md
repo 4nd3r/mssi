@@ -56,7 +56,7 @@ architectures and terminal environments are untested.
 
 | key | action |
 |---|---|
-| `alt`+slot key | select slot |
+| `alt`+slot key | select slot; pressed again on the active slot, return to the previous slot (no-op if none) |
 | `Tab` / `Shift+Tab` | next / previous non-empty slot (`Ctrl+Tab` / `Ctrl+Shift+Tab` are aliases, and legacy terminals send the same bytes for them) |
 | `alt` + backtick | control slot |
 | `PgUp` / `PgDn` | scroll the current slot by one screen |
