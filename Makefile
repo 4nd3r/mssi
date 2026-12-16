@@ -1,6 +1,10 @@
 BIN := mssi
 SRC := src
 
+# Pure Go builds: no C library dependency.
+CGO_ENABLED := 0
+export CGO_ENABLED
+
 .PHONY: all build test race cover vet fmt install smoke clean
 
 all: build
@@ -12,7 +16,7 @@ test:
 	go -C $(SRC) test ./...
 
 race:
-	go -C $(SRC) test -race ./...
+	CGO_ENABLED=1 go -C $(SRC) test -race ./...
 
 cover:
 	go -C $(SRC) test -cover ./...

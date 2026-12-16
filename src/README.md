@@ -22,6 +22,9 @@ MeshCore MQTT observer broker. It is an irssi-like window client:
 | `make smoke` | Go pty smoke test against a fake companion, no radio needed |
 | `make install` | install to `/usr/local/bin/mssi` |
 
+Builds and tests use `CGO_ENABLED=0` (pure Go, no C library dependency);
+`make race` enables cgo because the race detector requires it.
+
 | invocation | target |
 |---|---|
 | `mssi` | config `device` key |
