@@ -69,7 +69,6 @@ func (a *App) noteStateErr(err error) {
 func (a *App) loadSourceState(src *source, sourceID string) {
 	a.loadHistorySource(src, sourceID)
 	a.loadSourceMessages(src)
-	a.rememberSource(src)
 }
 
 // loadHistorySource (re)reads a source's prompt history file.
