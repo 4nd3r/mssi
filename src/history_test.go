@@ -13,12 +13,16 @@ import (
 func TestXDGDirs(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "/tmp/cfg-home")
 	t.Setenv("XDG_STATE_HOME", "/tmp/state-home")
+	t.Setenv("XDG_RUNTIME_DIR", "/tmp/run-home")
 	d := newDirs()
 	if d.config != "/tmp/cfg-home/mssi" {
 		t.Errorf("config = %q", d.config)
 	}
 	if d.state != "/tmp/state-home/mssi" {
 		t.Errorf("state = %q", d.state)
+	}
+	if d.runtime != "/tmp/run-home/mssi" {
+		t.Errorf("runtime = %q", d.runtime)
 	}
 	if d.configFile() != "/tmp/cfg-home/mssi/config" {
 		t.Errorf("config = %q", d.configFile())
@@ -73,6 +77,7 @@ func TestXDGDirsFallback(t *testing.T) {
 	t.Setenv("HOME", tmp)
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("XDG_RUNTIME_DIR", "")
 	d := newDirs()
 	if d.config != filepath.Join(tmp, ".config", "mssi") {
 		t.Errorf("config = %q", d.config)
@@ -80,20 +85,27 @@ func TestXDGDirsFallback(t *testing.T) {
 	if d.state != filepath.Join(tmp, ".local", "state", "mssi") {
 		t.Errorf("state = %q", d.state)
 	}
+	if want := filepath.Join("/run/user", fmt.Sprint(os.Getuid()), "mssi"); d.runtime != want {
+		t.Errorf("runtime = %q, want %q", d.runtime, want)
+	}
 }
 
 func TestXDGDirsCreatesDirectories(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "c"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "s"))
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(tmp, "r"))
 	d := newDirs()
 	if err := d.ensure(); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{d.config, d.state} {
+	for _, p := range []string{d.config, d.state, d.runtime} {
 		if st, err := os.Stat(p); err != nil || !st.IsDir() {
 			t.Fatalf("%s not created: %v", p, err)
 		}
+	}
+	if st, err := os.Stat(d.runtime); err != nil || st.Mode().Perm() != 0o700 {
+		t.Fatalf("runtime mode = %v, %v", st.Mode().Perm(), err)
 	}
 }
 

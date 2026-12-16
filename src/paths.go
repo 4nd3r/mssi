@@ -7,14 +7,17 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
 // dirs holds the XDG locations mssi uses: configuration under
-// $XDG_CONFIG_HOME/mssi, prompt and message state under $XDG_STATE_HOME/mssi.
+// $XDG_CONFIG_HOME/mssi, prompt and message state under $XDG_STATE_HOME/mssi,
+// runtime files (PID/lock) under $XDG_RUNTIME_DIR/mssi.
 type dirs struct {
-	config string
-	state  string
+	config  string
+	state   string
+	runtime string
 }
 
 func xdgHome(env, fallback string) string {
@@ -28,10 +31,18 @@ func xdgHome(env, fallback string) string {
 	return filepath.Join(home, fallback)
 }
 
+func xdgRuntime() string {
+	if v := os.Getenv("XDG_RUNTIME_DIR"); v != "" && filepath.IsAbs(v) {
+		return v
+	}
+	return filepath.Join("/run/user", strconv.Itoa(os.Getuid()))
+}
+
 func newDirs() dirs {
 	return dirs{
-		config: filepath.Join(xdgHome("XDG_CONFIG_HOME", ".config"), appName),
-		state:  filepath.Join(xdgHome("XDG_STATE_HOME", filepath.Join(".local", "state")), appName),
+		config:  filepath.Join(xdgHome("XDG_CONFIG_HOME", ".config"), appName),
+		state:   filepath.Join(xdgHome("XDG_STATE_HOME", filepath.Join(".local", "state")), appName),
+		runtime: filepath.Join(xdgRuntime(), appName),
 	}
 }
 
@@ -48,12 +59,16 @@ func (d dirs) stateFile(deviceKey, kind, source string) string {
 }
 
 // ensure creates the configuration and state directories. State holds prompt
-// and message history, so it is private to the user.
+// and message history, and runtime holds PID/lock files, so both are private
+// to the user.
 func (d dirs) ensure() error {
 	if err := os.MkdirAll(d.config, 0o755); err != nil {
 		return err
 	}
-	return os.MkdirAll(d.state, 0o700)
+	if err := os.MkdirAll(d.state, 0o700); err != nil {
+		return err
+	}
+	return os.MkdirAll(d.runtime, 0o700)
 }
 
 // maxPromptHistory caps the prompt history per source or control slot.
