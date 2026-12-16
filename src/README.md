@@ -478,6 +478,7 @@ XDG directories.
 
 | area | limitation |
 |---|---|
+| channels and contacts | no UI or command for adding, editing, or removing them. Use [meshcore-cli](https://github.com/meshcore-dev/meshcore-cli) to manage companion channels and contacts; `mssi` reads them at startup, so restart after changes |
 | BLE and reconnect | no BLE and no reconnect. If the link dies the client says `link closed` and exits |
 | passwords | no password prompting or saved passwords. Login uses the guest default or an explicit `l <password>` argument |
 | DM observers/repeats | need the ECDH private key, which `mssi` does not export |
