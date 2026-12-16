@@ -63,12 +63,13 @@ func (a *App) noteStateErr(err error) {
 	a.logError("state", "%s", msg)
 }
 
-// loadSourceState (re)reads a source's prompt history and message history:
-// used when a source is first loaded. sourceID is the channel PSK or contact
-// public key in hex.
+// loadSourceState (re)reads a source's prompt history and message history and
+// registers it: used when a source is first loaded. sourceID is the channel
+// PSK or contact public key in hex.
 func (a *App) loadSourceState(src *source, sourceID string) {
 	a.loadHistorySource(src, sourceID)
 	a.loadSourceMessages(src)
+	a.rememberSource(src)
 }
 
 // loadHistorySource (re)reads a source's prompt history file.

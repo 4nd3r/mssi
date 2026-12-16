@@ -68,7 +68,6 @@ func (a *App) sourceForChannel(idx int) *source {
 	}
 	src := &source{target: &target{kind: channelKind, name: a.channelName(idx), chIdx: idx}}
 	a.loadSourceState(src, a.channelHistID(idx))
-	a.rememberSource(src)
 	return src
 }
 
@@ -81,7 +80,6 @@ func (a *App) sourceForContact(c contact) *source {
 	}
 	src := &source{target: a.dmTarget(c.prefix6(), c.Name)}
 	a.loadSourceState(src, hex.EncodeToString(c.Pub[:]))
-	a.rememberSource(src)
 	return src
 }
 
@@ -98,7 +96,6 @@ func (a *App) sourceForDM(prefix [6]byte) *source {
 	}
 	src := &source{target: a.dmTarget(prefix, a.contactName(prefix))}
 	a.loadSourceState(src, "")
-	a.rememberSource(src)
 	return src
 }
 
