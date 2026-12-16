@@ -66,20 +66,7 @@ func (a *App) handleEvent(ev tcell.Event) {
 		a.scr.Sync()
 		a.dirty = true
 	case *tcell.EventKey:
-		if a.hover != 0 {
-			// The pointer may have left the terminal: keyboard use drops the
-			// leader dots instead of leaving them stuck on a row.
-			a.hover = 0
-			a.dirty = true
-		}
 		a.handleKey(e)
-	case *tcell.EventMouse:
-		a.handleMouse(e)
-	case *tcell.EventFocus:
-		if !e.Focused && a.hover != 0 {
-			a.hover = 0
-			a.dirty = true
-		}
 	}
 }
 
@@ -225,60 +212,6 @@ func (a *App) goPrevSlot() {
 		return
 	}
 	a.switchSlot(p)
-}
-
-// wheelScrollRows is how many transcript rows one wheel notch scrolls.
-const wheelScrollRows = 5
-
-// handleMouse: the wheel scrolls the transcript in the upper half of the
-// screen and switches slots in the lower half (the split is recomputed on
-// every event, so a resized terminal takes effect immediately). Other motion
-// only tracks which row is hovered, so rendering can invert that row. Clicks
-// are ignored, but note that mouse reporting is always on, so terminal text
-// selection needs Shift.
-func (a *App) handleMouse(e *tcell.EventMouse) {
-	btns := e.Buttons()
-	shift := e.Modifiers()&tcell.ModShift != 0
-	if shift && a.hover != 0 {
-		// Holding Shift is for terminal text selection; keep the row plain.
-		a.hover = 0
-		a.dirty = true
-	}
-	if btns&(tcell.WheelUp|tcell.WheelDown) != 0 {
-		inSlotZone := true
-		if a.scr != nil {
-			_, h := a.scr.Size()
-			_, y := e.Position()
-			inSlotZone = y >= h/2
-		}
-		up := btns&tcell.WheelUp != 0
-		if inSlotZone {
-			if up {
-				a.stepSlot(-1)
-			} else {
-				a.stepSlot(1)
-			}
-		} else if up {
-			a.scrollCur(wheelScrollRows)
-		} else {
-			a.scrollCur(-wheelScrollRows)
-		}
-		return
-	}
-	if shift || a.scr == nil {
-		return
-	}
-	hover := 0
-	if _, h := a.scr.Size(); h > 1 {
-		_, y := e.Position()
-		if y >= 0 && y < h-1 { // chat area only; not the prompt row
-			hover = y + 1
-		}
-	}
-	if hover != a.hover {
-		a.hover = hover
-		a.dirty = true
-	}
 }
 
 // stepSlot moves to the previous/next non-empty slot, wrapping around.

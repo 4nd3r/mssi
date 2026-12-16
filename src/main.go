@@ -79,9 +79,6 @@ func main() {
 	if err := scr.Init(); err != nil {
 		fatal("ui", err)
 	}
-	scr.EnableMouse() // hover leaders and wheel slot switching; Shift selects text
-	scr.EnableFocus() // focus loss clears the hover leaders
-
 	app := NewApp(scr, link, d, cfg)
 	app.signals = sigs
 	app.logInfo("mssi", "%s", buildInfo())

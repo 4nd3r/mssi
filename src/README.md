@@ -57,14 +57,9 @@ architectures and terminal environments are untested.
 | `ctrl+enter` | cycle input mode: chat → request → command (rooms/companions), request ↔ command (repeaters/sensors), or app commands ↔ companion CLI (control). `ctrl+j` is a compatibility fallback |
 | `ctrl+d` | close the current channel/DM slot (unless pinned) |
 | `ctrl+q` | quit (SIGTERM quits through the same cleanup path) |
-| wheel up / down | lower half of the screen: previous / next non-empty slot. Upper half: scroll the transcript by 5 rows |
 
-The mouse is captured. The wheel scrolls the current transcript by 5 rows in
-the upper half of the screen and switches slots in the lower half. The split
-follows terminal resizes. Hovering a screen row inverts all rows of that
-logical line/message (reverse video, all text one uniform style). Hold **Shift**
-while dragging to select terminal text. Holding **Shift** also disables the
-hover inversion.
+Mouse input is not captured, so native terminal selection, copy/paste and
+scrollback work normally.
 
 ## Single instance
 
@@ -130,8 +125,6 @@ keyboard order: number row `1`–`0`, then the QWERTY letter rows.
 | path | dim tail: `FLOOD` when unknown, `0HOP`, or comma-separated hop prefixes |
 | `F` | bright tail marker: favourite contact |
 | slot key | bright rightmost tail: key of the open visible slot |
-
-Hovering a listing row inverts it like any other screen row.
 
 ## Input modes and commands
 
@@ -384,8 +377,6 @@ and carries what is known. The message text is never dimmed. For a channel
 message this radio never heard and that nothing repeated, the observer meta
 field (`4o`) is drawn bright and the rest of the meta stays dim. Once there is
 evidence it was on the air (hops or repeats), the field dims with the rest.
-Hovering a row inverts the whole logical line (all its wrapped rows for a
-multiline message) in reverse video with uniform text style.
 
 Messages are sent once. `mssi` never retries a send automatically. To retry,
 recall the text with `up` and submit again. Use the meta to judge: if observers
@@ -486,7 +477,7 @@ XDG directories.
 | path discovery | informational only. `p` applies the received-via path explicitly |
 | receive time | no local receive time. The sender timestamp is shown and stored |
 | long packets | packets that do not fit the companion's 176-byte serial frame can miss RX-log metadata (scope and repeats) |
-| UI | BLE and advert/notification UI are not implemented. Mouse reporting is always on for hover inversion and wheel slot switching, so text selection needs Shift |
+| UI | BLE and advert/notification UI are not implemented |
 
 ## Code review
 

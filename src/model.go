@@ -214,9 +214,6 @@ type App struct {
 
 	debug     bool            // show DEBUG log lines (config "debug")
 	debugMods map[string]bool // if debug is false, show only these debug modules
-	// hover is the mouse-hovered screen row plus one (0 = no hover); hovering a
-	// row inverts the whole logical line (all wrapped rows) in reverse video.
-	hover int
 	// draining is true while a message-drain goroutine is running (UI-owned).
 	draining bool
 

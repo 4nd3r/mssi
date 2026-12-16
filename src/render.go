@@ -79,17 +79,8 @@ func (a *App) render() {
 	if start < 0 {
 		start = 0
 	}
-	hoverSrc := -1
-	if a.hover > 0 {
-		if idx := start + a.hover - 1; idx >= start && idx < end {
-			hoverSrc = lines[idx].src
-		}
-	}
 	for y, i := 0, start; i < end; y, i = y+1, i+1 {
 		drawRow(scr, y, w, lines[i])
-		if hoverSrc >= 0 && lines[i].src == hoverSrc {
-			invertRow(scr, y, w)
-		}
 	}
 
 	a.drawBar(h-1, w)
@@ -319,7 +310,6 @@ type row struct {
 	segs    []seg
 	meta    string
 	brights [][2]int
-	src     int // source line index, so hover can invert all wrapped rows
 }
 
 // text is the row's plain text.
@@ -336,12 +326,8 @@ func (r row) text() string {
 // room for it.
 func wrapLines(in []*line, width int) []row {
 	var out []row
-	for n, l := range in {
-		rows := wrapLine(l, width)
-		for i := range rows {
-			rows[i].src = n
-		}
-		out = append(out, rows...)
+	for _, l := range in {
+		out = append(out, wrapLine(l, width)...)
 	}
 	return out
 }
@@ -563,23 +549,6 @@ func drawRow(scr tcell.Screen, y, w int, r row) {
 	if pos < len(r.meta) {
 		part := r.meta[pos:]
 		drawText(scr, x, y, textWidth(part), part, toneDark)
-	}
-}
-
-// invertRow reverses every cell in a screen row (mouse hover highlight) with
-// one uniform style: all text the same colour, no bold/dim.
-func invertRow(scr tcell.Screen, y, w int) {
-	st := styleOf(toneNormal).Reverse(true)
-	for x := 0; x < w; x++ {
-		mainc, combc, _, width := scr.GetContent(x, y)
-		if mainc == 0 {
-			// trailing cell of a wide grapheme: the main cell carries the style
-			continue
-		}
-		scr.SetContent(x, y, mainc, combc, st)
-		if width > 1 {
-			x += width - 1
-		}
 	}
 }
 
