@@ -182,10 +182,9 @@ is local and sends nothing to the companion.
 | `r` | `regions` | fetch region names | sorted region names, one per line |
 | `o` | `owner` | fetch owner info | owner text lines, split on newlines and order preserved |
 | `c` | `clock` | fetch clock | time as `YYYY-MM-DD HH:MM:SS` local time, or `never` for 0 |
-| `m` | `mma` | fetch min/max/avg for optional `[from_secs] [to_secs]`, defaulting to 3600 and 0 seconds ago | sorted `channelN type min=.. max=.. avg=..` rows |
+| `m` | `mma` | fetch min/max/avg for optional `[from_secs] [to_secs]`, defaulting to 3600 and 0 seconds ago | sorted `channelN type min=.. max=.. avg=..` rows; the `simple_sensor` example reports only channel 1 battery voltage, so normally one row |
 | `d` | `discover` | path discovery only, never applies it | `received via <path>`, `replied via <path>` |
 | `p` | `path` | explicit contact path control | `path set from <old> to <new>` |
-
 
 #### Path commands
 
