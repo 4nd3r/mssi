@@ -55,11 +55,14 @@ func main() {
 		os.Exit(2)
 	}
 
-	lock, err := d.acquireInstance(deviceKey(target), os.Getpid())
+	lock, stoppedPID, err := d.acquireInstance(deviceKey(target), os.Getpid())
 	if err != nil {
 		fatal("instance", err)
 	}
 	defer lock.Close()
+	if stoppedPID > 0 {
+		logStderr(levelInfo, "mssi", "stopping running instance pid %d", stoppedPID)
+	}
 
 	logStderr(levelInfo, "link", "connecting to %s", target)
 	rw, err := openTransport(target)
@@ -82,6 +85,9 @@ func main() {
 	app := NewApp(scr, link, d, cfg)
 	app.signals = sigs
 	app.logInfo("mssi", "%s", buildInfo())
+	if stoppedPID > 0 {
+		app.logInfo("mssi", "stopping running instance pid %d", stoppedPID)
+	}
 	app.logInfo("link", "connecting to %s", target)
 	app.render() // show "connecting" while Init waits for the device
 	app.logInfo("link", "connected")

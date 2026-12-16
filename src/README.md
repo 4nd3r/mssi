@@ -68,7 +68,7 @@ architectures and terminal environments are untested.
 | `ctrl+s` | cycle the channel scope (session override) |
 | `ctrl+enter` | cycle input mode: chat → request → command (rooms/companions), request ↔ command (repeaters/sensors), or app commands ↔ companion CLI (control). `ctrl+j` is a compatibility fallback |
 | `ctrl+d` | close the current channel/DM slot (unless pinned) |
-| `ctrl+q` | quit |
+| `ctrl+q` | quit (SIGTERM quits through the same cleanup path) |
 | wheel up / down | lower half of the screen: previous / next non-empty slot. Upper half: scroll the transcript by 5 rows |
 
 The mouse is captured. The wheel scrolls the current transcript by 5 rows in
@@ -77,6 +77,19 @@ follows terminal resizes. Hovering a screen row inverts all rows of that
 logical line/message (reverse video, all text one uniform style). Hold **Shift**
 while dragging to select terminal text. Holding **Shift** also disables the
 hover inversion.
+
+## Single instance
+
+Only one `mssi` runs per device target. Runtime files live in
+`$XDG_RUNTIME_DIR/mssi` (fallback `/run/user/<uid>/mssi`) as
+`md5(device_key)`, mode `0600`, held under an exclusive `flock` for the
+process lifetime with the PID inside. Serial symlinks resolve to the real
+device for `device_key`, so `/dev/serial/by-id/...` and `/dev/ttyACM0` are the
+same target; BLE MAC keys are uppercased and TCP keys stay as entered. The
+original target is still used to open the device and in logs, so a stable
+serial path is shown as configured. Starting against a busy device sends
+SIGTERM to the running instance and waits up to 5 seconds for it to release
+the lock before connecting; failure to exit is an error, never SIGKILL.
 
 ## Control slot commands
 

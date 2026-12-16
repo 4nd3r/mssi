@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDeviceKey(t *testing.T) {
@@ -49,27 +50,72 @@ func TestRuntimeFileName(t *testing.T) {
 	}
 }
 
-func TestInstanceLockBusy(t *testing.T) {
+func TestInstanceLockBusyTimeout(t *testing.T) {
 	d := dirs{runtime: filepath.Join(t.TempDir(), "mssi")}
 	if err := os.MkdirAll(d.runtime, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	first, err := d.acquireInstance("dev", 1234)
+	first, _, err := d.acquireInstanceWith("dev", 1234, 0, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer first.Close()
 
-	_, err = d.acquireInstance("dev", 5678)
+	var killed []int
+	kill := func(pid int) error { killed = append(killed, pid); return nil }
+	_, _, err = d.acquireInstanceWith("dev", 5678, 30*time.Millisecond, 5*time.Millisecond, kill)
 	if err == nil || !strings.Contains(err.Error(), "1234") {
-		t.Fatalf("second acquire = %v, want busy error naming pid 1234", err)
+		t.Fatalf("second acquire = %v, want timeout error naming pid 1234", err)
+	}
+	if len(killed) != 1 || killed[0] != 1234 {
+		t.Fatalf("killed = %v, want one SIGTERM to 1234", killed)
 	}
 	// A different device has its own runtime file.
-	other, err := d.acquireInstance("other", 5678)
+	other, stopped, err := d.acquireInstanceWith("other", 5678, 0, 0, nil)
 	if err != nil {
 		t.Fatalf("other device lock: %v", err)
 	}
+	if stopped != 0 {
+		t.Fatalf("other device stopped pid %d", stopped)
+	}
 	other.Close()
+}
+
+func TestInstanceTakesOverFromRunning(t *testing.T) {
+	d := dirs{runtime: filepath.Join(t.TempDir(), "mssi")}
+	if err := os.MkdirAll(d.runtime, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	first, _, err := d.acquireInstanceWith("dev", 1234, 0, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+
+	var killed []int
+	kill := func(pid int) error {
+		killed = append(killed, pid)
+		first.Close() // simulate the old instance exiting on SIGTERM
+		return nil
+	}
+	second, stopped, err := d.acquireInstanceWith("dev", 5678, time.Second, 5*time.Millisecond, kill)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if len(killed) != 1 || killed[0] != 1234 {
+		t.Fatalf("killed = %v, want one SIGTERM to 1234", killed)
+	}
+	if stopped != 1234 {
+		t.Fatalf("stopped = %d, want 1234", stopped)
+	}
+	b, err := os.ReadFile(d.runtimeFile("dev"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(b)) != "5678" {
+		t.Fatalf("pid file = %q, want 5678", strings.TrimSpace(string(b)))
+	}
 }
 
 func TestInstanceLockStaleFileOverwritten(t *testing.T) {
@@ -81,9 +127,12 @@ func TestInstanceLockStaleFileOverwritten(t *testing.T) {
 	if err := os.WriteFile(path, []byte("999999\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	lock, err := d.acquireInstance("dev", 4242)
+	lock, stopped, err := d.acquireInstanceWith("dev", 4242, 0, 0, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if stopped != 0 {
+		t.Fatalf("stale pid file stopped instance %d", stopped)
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -96,9 +145,12 @@ func TestInstanceLockStaleFileOverwritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	// After release a new instance can take the same file over.
-	lock, err = d.acquireInstance("dev", 4343)
+	lock, stopped, err = d.acquireInstanceWith("dev", 4343, 0, 0, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if stopped != 0 {
+		t.Fatalf("released lock stopped instance %d", stopped)
 	}
 	lock.Close()
 }
