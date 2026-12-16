@@ -88,9 +88,11 @@ func (a *App) handleKey(e *tcell.EventKey) {
 
 	switch e.Key() {
 	case tcell.KeyBacktab:
-		a.stepSlot(-1)
+		if e.Modifiers()&tcell.ModCtrl != 0 {
+			a.stepSlot(-1)
+		}
 	case tcell.KeyTab:
-		if e.Modifiers()&tcell.ModAlt == 0 {
+		if e.Modifiers()&tcell.ModCtrl != 0 {
 			if e.Modifiers()&tcell.ModShift != 0 {
 				a.stepSlot(-1)
 			} else {
@@ -123,8 +125,7 @@ func (a *App) handleKey(e *tcell.EventKey) {
 		a.dirty = true
 	case tcell.KeyCtrlS:
 		a.cycleScope()
-	case tcell.KeyCtrlJ:
-		// Ctrl+Enter on terminals that encode it as a line feed (legacy byte).
+	case tcell.KeyCtrlE:
 		a.toggleMode()
 	case tcell.KeyCtrlQ:
 		a.quit = true
@@ -138,11 +139,7 @@ func (a *App) handleKey(e *tcell.EventKey) {
 			a.closeSlot(a.cur)
 		}
 	case tcell.KeyEnter:
-		if e.Modifiers()&tcell.ModCtrl != 0 {
-			a.toggleMode()
-		} else {
-			a.submit()
-		}
+		a.submit()
 	case tcell.KeyBackspace, tcell.KeyBackspace2:
 		if a.curPos > 0 {
 			a.input = append(a.input[:a.curPos-1], a.input[a.curPos:]...)

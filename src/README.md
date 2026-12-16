@@ -45,7 +45,7 @@ architectures and terminal environments are untested.
 | key | action |
 |---|---|
 | `alt`+slot key | select slot; pressed again on the active slot, return to the previous slot (no-op if none) |
-| `Tab` / `Shift+Tab` | next / previous non-empty slot (`Ctrl+Tab` / `Ctrl+Shift+Tab` are aliases, and legacy terminals send the same bytes for them) |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | next / previous non-empty slot |
 | `alt` + backtick | control slot |
 | `PgUp` / `PgDn` | scroll the current slot by one screen |
 | `Home` / `End` | input cursor to start / end |
@@ -54,7 +54,7 @@ architectures and terminal environments are untested.
 | `ctrl+c` | clear the current input line |
 | `ctrl+w` | delete the word before the cursor |
 | `ctrl+s` | cycle the channel scope (session override) |
-| `ctrl+enter` | cycle input mode: chat → request → command (rooms/companions), request ↔ command (repeaters/sensors), or app commands ↔ companion CLI (control). `ctrl+j` is a compatibility fallback |
+| `ctrl+e` | cycle input mode: chat → request → command (rooms/companions), request ↔ command (repeaters/sensors), or app commands ↔ companion CLI (control) |
 | `ctrl+d` | close the current channel/DM slot (unless pinned) |
 | `ctrl+q` | quit (SIGTERM quits through the same cleanup path) |
 
@@ -77,7 +77,7 @@ the lock before connecting; failure to exit is an error, never SIGKILL.
 ## Control slot commands
 
 Typed in the control slot. In `> ` mode they are app commands and each line is
-echoed as `> <line>`. In `# ` mode (`ctrl+enter`) every line goes to the
+echoed as `> <line>`. In `# ` mode (`ctrl+e`) every line goes to the
 companion's own CLI and is echoed as `# <line>`. An unknown `>` command is an
 error.
 
@@ -128,7 +128,7 @@ keyboard order: number row `1`–`0`, then the QWERTY letter rows.
 
 ## Input modes and commands
 
-`ctrl+enter` cycles the input mode (`ctrl+j` is a compatibility fallback).
+`ctrl+e` cycles the input mode.
 
 | slot | modes | starts in | cycle |
 |---|---|---|---|

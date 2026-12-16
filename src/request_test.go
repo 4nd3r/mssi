@@ -75,11 +75,11 @@ func TestRequestModePrompt(t *testing.T) {
 	if got := app.prompt(); got != "1 rep! " {
 		t.Fatalf("request prompt = %q", got)
 	}
-	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
 	if got := app.prompt(); got != "1 rep# " {
 		t.Fatalf("command prompt = %q", got)
 	}
-	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
 	if got := app.prompt(); got != "1 rep! " {
 		t.Fatalf("back to request prompt = %q", got)
 	}

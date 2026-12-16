@@ -888,9 +888,9 @@ func TestChannelMessageSenderSplit(t *testing.T) {
 	}
 }
 
-// TestTabSlotSwitching: Ctrl+Tab (and plain Tab, which legacy terminals send
-// for Ctrl+Tab) moves to the next non-empty slot; Ctrl+Shift+Tab (Backtab)
-// moves to the previous one. Old Alt+Left/Right/Alt+Tab no longer step.
+// TestTabSlotSwitching: Ctrl+Tab moves to the next non-empty slot and
+// Ctrl+Shift+Tab to the previous one; plain Tab/Shift+Tab and the old
+// Alt+Left/Right/Alt+Tab bindings do not step.
 func TestTabSlotSwitching(t *testing.T) {
 	app := testApp()
 	app.slots[1].target = &target{kind: channelKind, name: "one"}
@@ -898,33 +898,37 @@ func TestTabSlotSwitching(t *testing.T) {
 	// slot 3 stays empty and must be skipped
 	app.cur = 0
 	app.handleKey(key(tcell.KeyTab, 0, 0))
+	if app.cur != 0 {
+		t.Fatalf("plain Tab -> slot %d, want control", app.cur+1)
+	}
+	app.handleKey(key(tcell.KeyTab, 0, tcell.ModCtrl))
 	if app.cur != 1 {
-		t.Fatalf("Tab from control -> slot %d, want 1", app.cur+1)
+		t.Fatalf("Ctrl+Tab from control -> slot %d, want 1", app.cur+1)
 	}
 	app.handleKey(key(tcell.KeyTab, 0, tcell.ModCtrl))
 	if app.cur != 2 {
 		t.Fatalf("Ctrl+Tab -> slot %d, want 2", app.cur+1)
 	}
-	app.handleKey(key(tcell.KeyTab, 0, 0))
+	app.handleKey(key(tcell.KeyTab, 0, tcell.ModCtrl))
 	if app.cur != 0 {
-		t.Fatalf("Tab wraps -> %d, want control", app.cur+1)
+		t.Fatalf("Ctrl+Tab wraps -> %d, want control", app.cur+1)
 	}
 	app.handleKey(key(tcell.KeyTab, 0, tcell.ModCtrl|tcell.ModShift))
 	if app.cur != 2 {
 		t.Fatalf("Ctrl+Shift+Tab wraps back -> slot %d, want 2", app.cur+1)
 	}
 	app.handleKey(key(tcell.KeyBacktab, 0, 0))
-	if app.cur != 1 {
-		t.Fatalf("Backtab -> slot %d, want 1", app.cur+1)
+	if app.cur != 2 {
+		t.Fatalf("plain Backtab -> slot %d, want 2", app.cur+1)
 	}
-	// Shift+Tab arrives as Backtab; it also steps back.
 	app.handleKey(key(tcell.KeyTab, 0, tcell.ModShift))
-	if app.cur != 0 {
-		t.Fatalf("Shift+Tab -> slot %d, want control", app.cur+1)
+	if app.cur != 2 {
+		t.Fatalf("Shift+Tab -> slot %d, want 2", app.cur+1)
 	}
-	app.handleKey(key(tcell.KeyTab, 0, 0))
+	// Ctrl+Shift+Tab may arrive as Backtab with Ctrl set.
+	app.handleKey(key(tcell.KeyBacktab, 0, tcell.ModCtrl))
 	if app.cur != 1 {
-		t.Fatalf("Tab after Shift+Tab -> slot %d, want 1", app.cur+1)
+		t.Fatalf("Ctrl+Backtab -> slot %d, want 1", app.cur+1)
 	}
 	// Alt+Tab, Alt+Left and Alt+Right must no longer step slots.
 	app.handleKey(key(tcell.KeyTab, 0, tcell.ModAlt))

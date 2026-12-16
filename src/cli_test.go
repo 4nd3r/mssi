@@ -90,7 +90,7 @@ func TestKnownCommandStaysLocal(t *testing.T) {
 	}
 }
 
-// TestControlCommandModeSendsEverything: ctrl+enter in the control slot switches to
+// TestControlCommandModeSendsEverything: ctrl+e in the control slot switches to
 // "# ", where every line (even one that names an app command) goes to the
 // companion CLI.
 func TestControlCommandModeSendsEverything(t *testing.T) {
@@ -104,7 +104,7 @@ func TestControlCommandModeSendsEverything(t *testing.T) {
 	app := testApp()
 	app.link = link
 	app.cur = 0
-	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
 	if got := app.prompt(); got != "# " {
 		t.Fatalf("command-mode prompt = %q, want %q", got, "# ")
 	}
@@ -132,7 +132,7 @@ func TestControlCommandModeSendsEverything(t *testing.T) {
 		}
 	}
 	// Back in ">" mode, the same line is a local command again.
-	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
 	app.input = []rune("l")
 	app.submit()
 	if got := app.slots[0].texts(); got[len(got)-1] != "> l" {

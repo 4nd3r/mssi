@@ -34,7 +34,7 @@ func TestDMCommandDefaults(t *testing.T) {
 	}
 }
 
-func TestCtrlTTogglesMode(t *testing.T) {
+func TestCtrlSpaceTogglesMode(t *testing.T) {
 	app := testApp()
 	app.contacts = []contact{
 		{Name: "room", Pub: pub(4), Type: advTypeRoom},
@@ -44,51 +44,51 @@ func TestCtrlTTogglesMode(t *testing.T) {
 	if got := app.prompt(); got != "1 room> " {
 		t.Fatalf("chat prompt = %q", got)
 	}
-	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
 	if got := app.prompt(); got != "1 room! " {
 		t.Fatalf("request prompt = %q", got)
 	}
-	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
 	if got := app.prompt(); got != "1 room# " {
 		t.Fatalf("command prompt = %q", got)
 	}
-	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
 	if got := app.prompt(); got != "1 room> " {
 		t.Fatalf("chat prompt after full cycle = %q", got)
 	}
 
-	// A repeater starts in request mode; ctrl+enter cycles request <-> CLI.
+	// A repeater starts in request mode; ctrl+e cycles request <-> CLI.
 	app.cur = 0
 	app.openDM(app.contacts[1])
 	if app.slots[app.cur].mode != modeRequest {
 		t.Fatal("repeater must start in request mode")
 	}
-	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
 	if app.slots[app.cur].mode != modeCLI {
 		t.Fatal("repeater must cycle to command mode")
 	}
-	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
 	if app.slots[app.cur].mode != modeRequest {
 		t.Fatal("repeater must cycle back to request mode")
 	}
 
 	// The control slot toggles between app commands (">") and the companion
-	// CLI ("#"); channels ignore ctrl+enter.
+	// CLI ("#"); channels ignore ctrl+e.
 	app.cur = 0
-	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
 	if app.prompt() != "# " {
 		t.Fatalf("control command prompt = %q", app.prompt())
 	}
-	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
 	if app.prompt() != "> " {
 		t.Fatalf("control chat prompt = %q", app.prompt())
 	}
 
 	app.slots[1].target = &target{kind: "channel", name: "Public", chIdx: 0}
 	app.cur = 1
-	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl))
+	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
 	if app.slots[1].mode == modeCLI {
-		t.Fatal("channel must ignore ctrl+enter")
+		t.Fatal("channel must ignore ctrl+e")
 	}
 }
 
@@ -157,8 +157,8 @@ func TestDMCommandModeResetsOnCloseReopen(t *testing.T) {
 	}
 
 	app.openDM(app.contacts[0])
-	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl)) // chat -> request
-	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl)) // request -> command
+	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl)) // chat -> request
+	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl)) // request -> command
 	if app.slots[app.cur].mode != modeCLI {
 		t.Fatal("room did not reach command mode")
 	}
@@ -175,7 +175,7 @@ func TestDMCommandModeResetsOnCloseReopen(t *testing.T) {
 	if got := app.slots[app.cur].mode; got != modeRequest {
 		t.Fatalf("repeater initial mode = %d, want request", got)
 	}
-	app.handleKey(key(tcell.KeyEnter, 0, tcell.ModCtrl)) // request -> CLI
+	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl)) // request -> CLI
 	app.closeSlot(app.cur)
 	app.cur = 0
 	app.openDM(app.contacts[1])
