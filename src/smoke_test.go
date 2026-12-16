@@ -616,7 +616,10 @@ func TestSmoke(t *testing.T) {
 	waitCh := make(chan error, 1)
 	go func() { waitCh <- cmd.Wait() }()
 	select {
-	case <-waitCh:
+	case err := <-waitCh:
+		if err != nil {
+			t.Fatalf("mssi exited with error after ctrl+q: %v", err)
+		}
 	case <-time.After(5 * time.Second):
 		_ = cmd.Process.Kill()
 		<-waitCh
