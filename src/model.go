@@ -206,6 +206,7 @@ type App struct {
 	quit    bool
 	dirty   bool
 	signals <-chan os.Signal // SIGTERM channel; quitting is handled in Run
+	sigterm bool             // Run quit because SIGTERM arrived
 
 	stop     chan struct{} // closed by Stop to unwind MQTT and other loops
 	stopOnce sync.Once

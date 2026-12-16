@@ -49,6 +49,7 @@ func (a *App) Run() error {
 			a.logWarn("link", "closed")
 			a.quit = true
 		case <-a.signals:
+			a.sigterm = true
 			a.quit = true
 		}
 		if a.dirty {

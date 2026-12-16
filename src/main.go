@@ -102,6 +102,9 @@ func main() {
 	app.Stop()
 	scr.Fini()
 	link.Close()
+	if app.sigterm {
+		logStderr(levelInfo, "mssi", "stopped by sigterm")
+	}
 	if err != nil {
 		fatal("ui", err)
 	}

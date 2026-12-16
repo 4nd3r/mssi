@@ -231,6 +231,9 @@ func TestRunExitsOnSigterm(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("UI loop did not exit on SIGTERM")
 	}
+	if !app.sigterm {
+		t.Fatal("SIGTERM quit did not set sigterm flag")
+	}
 	scr.Fini()
 }
 
