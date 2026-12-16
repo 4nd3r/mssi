@@ -31,7 +31,7 @@ func (a *App) submit() {
 		return
 	}
 	a.recordHistory(s, text)
-	if a.cur != 0 && a.slots[a.cur].target != nil && a.slots[a.cur].target.mode == modeRequest {
+	if a.cur != 0 && a.slots[a.cur].target != nil && s.mode == modeRequest {
 		// Request mode on a data slot: protocol requests (login, status, ...).
 		// runRequest echoes the canonical request name into the slot.
 		a.runRequest(a.cur, text)
@@ -40,7 +40,7 @@ func (a *App) submit() {
 	if a.cur == 0 {
 		// Control slot: "> " runs mssi's own commands, "# " sends everything
 		// to the companion's CLI.
-		if s.target != nil && s.target.mode == modeCLI {
+		if s.target != nil && s.mode == modeCLI {
 			a.control("# " + text).cmdEcho = true
 			a.runCLI(text)
 			return

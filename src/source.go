@@ -129,6 +129,7 @@ func (a *App) freeSlot() int {
 func (a *App) bindSlot(i int, src *source) {
 	s := a.slots[i]
 	*s = slot{source: src}
+	s.mode = a.defaultModeForTarget(src.target)
 	a.rememberSource(src)
 }
 

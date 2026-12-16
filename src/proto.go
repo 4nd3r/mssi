@@ -278,7 +278,7 @@ func (a *App) fetchContacts() ([]contact, error) {
 	return out, nil
 }
 
-// send transmits text to the slot's target and echoes it into the slot.
+// send transmits text to the slot's target and echoes it into the source.
 //
 // All slot/contact state is read here, on the UI goroutine; the goroutine below
 // only performs link requests, so it never races the UI.
@@ -288,6 +288,7 @@ func (a *App) send(i int, text string) {
 		return
 	}
 	t := *src.target
+	mode := a.slots[i].mode
 
 	var plan sendScopePlan
 	txtType := byte(companion.TxtTypePlain)
@@ -298,7 +299,7 @@ func (a *App) send(i int, text string) {
 		// Command mode (#) sends CLI text like meshcore-cli: CLI_COMMAND to a
 		// companion, CLI_DATA to repeaters, rooms and sensors. Chat mode (>)
 		// sends a plain message. Request mode (!) never reaches send().
-		if t.mode == modeCLI {
+		if mode == modeCLI {
 			txtType = companion.TxtTypeCLIData
 			if c, ok := a.contactByPrefix(t.prefix); ok && c.Type == advTypeChat {
 				txtType = companion.TxtTypeCLICommand

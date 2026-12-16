@@ -25,7 +25,6 @@ type target struct {
 	name   string
 	chIdx  int
 	prefix [6]byte
-	mode   int // modeChat, modeCLI or modeRequest (request mode uses "!")
 }
 
 // Slot modes: how the input reaching a slot is interpreted.
@@ -147,8 +146,6 @@ type source struct {
 	lines   []*line
 	cleared []*line // hidden by ctrl+l, kept in memory for persistence
 
-	scope      string   // session scope override for a channel ("" = unscoped)
-	scopeSet   bool     // whether the override is active at all
 	hist       []string // prompt history, oldest first
 	histPos    int      // steps back from the newest entry; 0 = not browsing
 	draft      string   // input saved when history browsing started
@@ -161,8 +158,11 @@ type slot struct {
 	*source
 	activity bool
 	pinned   bool // opened from the config "open" list: ctrl+d keeps it
+	mode     int  // modeChat, modeCLI or modeRequest (request mode uses "!")
 	off      int  // wrapped rows scrolled up from the tail; 0 = live
 
+	scope      string // session scope override for a channel ("" = unscoped)
+	scopeSet   bool   // whether the override is active at all
 	pending    []rune // unsubmitted input while this slot is not focused
 	pendingPos int    // cursor position in pending
 }

@@ -188,7 +188,7 @@ func TestRequestEchoGoesToSlot(t *testing.T) {
 	app := testApp()
 	app.self = "me"
 	app.slots[1].target = &target{kind: statusKind, name: "rpt"}
-	app.slots[1].target.mode = modeRequest
+	app.slots[1].mode = modeRequest
 	app.cur = 1
 	app.input = []rune("x")
 	app.curPos = 1
@@ -281,7 +281,7 @@ func TestStatusTelemetrySends(t *testing.T) {
 	key := pub(9)
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
 	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
-	app.slots[1].target.mode = modeRequest
+	app.slots[1].mode = modeRequest
 	app.cur = 1
 
 	app.input = []rune("s")
@@ -440,7 +440,7 @@ func TestAnonFloodDoesNotClearPath(t *testing.T) {
 		OutPathKnown: true, OutPathLen: 0}}
 	prefix := [6]byte{9, 9, 9, 9, 9, 9}
 	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: prefix}
-	app.slots[1].target.mode = modeRequest
+	app.slots[1].mode = modeRequest
 	app.cur = 1
 
 	app.input = []rune("o")
@@ -471,7 +471,7 @@ func TestInfoRequest(t *testing.T) {
 	app.manualDMs = map[[32]byte]bool{c.Pub: true}
 	prefix := c.prefix6()
 	app.slots[1].target = &target{kind: dmKind, name: "bob", prefix: prefix}
-	app.slots[1].target.mode = modeRequest
+	app.slots[1].mode = modeRequest
 	app.cur = 1
 
 	app.input = []rune("i")
@@ -547,7 +547,7 @@ func TestPathAdvert(t *testing.T) {
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
 	prefix := [6]byte{2, 2, 2, 2, 2, 2}
 	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: prefix}
-	app.slots[1].target.mode = modeRequest
+	app.slots[1].mode = modeRequest
 	app.cur = 1
 
 	app.input = []rune("p advert")
@@ -590,7 +590,7 @@ func TestPathDiscoveryZeroHopCanonical(t *testing.T) {
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
 	prefix := [6]byte{9, 9, 9, 9, 9, 9}
 	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: prefix}
-	app.slots[1].target.mode = modeRequest
+	app.slots[1].mode = modeRequest
 	app.cur = 1
 
 	app.input = []rune("p")
@@ -643,7 +643,7 @@ func TestRemainingRequestVerbsSend(t *testing.T) {
 		OutPathKnown: true, OutPathLen: meshcore.MakePathLen(2, 2),
 		OutPath: []byte{0xaa, 0xbb, 0xcc, 0xdd}}}
 	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
-	app.slots[1].target.mode = modeRequest
+	app.slots[1].mode = modeRequest
 	app.cur = 1
 
 	run := func(letter string) []byte {
@@ -839,7 +839,7 @@ func TestPathCommands(t *testing.T) {
 	key := pub(9)
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
 	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
-	app.slots[1].target.mode = modeRequest
+	app.slots[1].mode = modeRequest
 	app.cur = 1
 
 	submit := func(text string) {
@@ -932,7 +932,7 @@ func TestPathDiscoveryApplies(t *testing.T) {
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
 	prefix := [6]byte{9, 9, 9, 9, 9, 9}
 	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: prefix}
-	app.slots[1].target.mode = modeRequest
+	app.slots[1].mode = modeRequest
 	app.cur = 1
 
 	app.input = []rune("p")

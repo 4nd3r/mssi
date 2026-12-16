@@ -291,6 +291,40 @@ func TestCtrlSCyclesScope(t *testing.T) {
 	}
 }
 
+// Closing and reopening a channel slot resets its session scope override.
+func TestScopeOverrideResetsOnCloseReopen(t *testing.T) {
+	app := testApp()
+	app.scopes = mustConfig(t, writeConfig(t, `{"scopes": {"#tartu": ["KVLT"], "#tallinn": []}}`))
+	app.defScope = "#ee"
+	app.channels = []chanInfo{{Idx: 1, Name: "KVLT"}}
+	app.openChannel(1)
+	if app.cur != 1 {
+		t.Fatalf("openChannel focused slot %d, want 1", app.cur)
+	}
+	if got := app.effectiveChannelScope(1); got != "#tartu" {
+		t.Fatalf("initial scope = %q, want #tartu", got)
+	}
+	app.handleKey(tcell.NewEventKey(tcell.KeyCtrlS, 0, 0))
+	if got := app.effectiveChannelScope(1); got != "#tallinn" {
+		t.Fatalf("overridden scope = %q, want #tallinn", got)
+	}
+	app.closeSlot(app.cur)
+	if app.cur != 0 {
+		t.Fatalf("closeSlot left focus on %d", app.cur)
+	}
+	if got := app.effectiveChannelScope(1); got != "#tartu" {
+		t.Fatalf("closed-channel scope = %q, want default #tartu", got)
+	}
+	app.cur = 0
+	app.openChannel(1)
+	if app.slots[app.cur].scopeSet {
+		t.Fatal("reopened channel kept scope override")
+	}
+	if got := app.effectiveChannelScope(1); got != "#tartu" {
+		t.Fatalf("reopened scope = %q, want default #tartu", got)
+	}
+}
+
 func TestCtrlSNoopOutsideChannels(t *testing.T) {
 	app := testApp()
 	app.scopes = mustConfig(t, writeConfig(t, `{"scopes": {"#tartu": []}}`))

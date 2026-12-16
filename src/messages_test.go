@@ -597,7 +597,7 @@ func TestRequestLinesPersist(t *testing.T) {
 	app.self = "me"
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
 	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
-	app.slots[1].target.mode = modeRequest
+	app.slots[1].mode = modeRequest
 	app.slots[1].lines = nil
 	src := hex.EncodeToString(key[:])
 	app.loadSlotState(1, src)

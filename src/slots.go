@@ -99,51 +99,58 @@ func (a *App) noChat(prefix [6]byte) bool {
 	return ok && (c.Type == advTypeRepeater || c.Type == advTypeSensor)
 }
 
-// dmTarget builds a DM target with the default mode for its contact type:
-// repeaters and sensors open in request mode; rooms and companions in chat.
+// dmTarget builds the identity of a DM target. Input mode is view/session
+// state on the slot, initialised when the source is bound.
 func (a *App) dmTarget(prefix [6]byte, name string) *target {
-	mode := modeChat
-	if c, ok := a.contactByPrefix(prefix); ok {
-		switch c.Type {
-		case advTypeRepeater, advTypeSensor:
-			mode = modeRequest
+	return &target{kind: dmKind, name: name, prefix: prefix}
+}
+
+// defaultModeForTarget is the initial input mode for a newly bound slot:
+// repeaters and sensors start in request mode; rooms and companions in chat.
+func (a *App) defaultModeForTarget(t *target) int {
+	if t != nil && t.kind == dmKind {
+		if c, ok := a.contactByPrefix(t.prefix); ok {
+			if c.Type == advTypeRepeater || c.Type == advTypeSensor {
+				return modeRequest
+			}
 		}
 	}
-	return &target{kind: dmKind, name: name, prefix: prefix, mode: mode}
+	return modeChat
 }
 
 // toggleMode cycles the mode: chat > request > CLI > chat on data slots that
 // have chat; repeaters/sensors (no chat) cycle CLI > request > CLI. The control
 // slot cycles app commands (">") and the companion's own CLI ("#") only.
 func (a *App) toggleMode() {
-	t := a.slots[a.cur].target
+	s := a.slots[a.cur]
+	t := s.target
 	if t == nil {
 		return
 	}
 	switch t.kind {
 	case statusKind: // control slot: app commands vs the companion's own CLI
-		if t.mode == modeCLI {
-			t.mode = modeChat
+		if s.mode == modeCLI {
+			s.mode = modeChat
 		} else {
-			t.mode = modeCLI
+			s.mode = modeCLI
 		}
 	case dmKind:
 		if a.noChat(t.prefix) {
 			// repeaters/sensors: # <-> !
-			if t.mode == modeRequest {
-				t.mode = modeCLI
+			if s.mode == modeRequest {
+				s.mode = modeCLI
 			} else {
-				t.mode = modeRequest
+				s.mode = modeRequest
 			}
 		} else {
 			// chat -> request -> command -> chat
-			switch t.mode {
+			switch s.mode {
 			case modeChat:
-				t.mode = modeRequest
+				s.mode = modeRequest
 			case modeRequest:
-				t.mode = modeCLI
+				s.mode = modeCLI
 			default:
-				t.mode = modeChat
+				s.mode = modeChat
 			}
 		}
 	default:

@@ -256,7 +256,7 @@ func (a *App) promptSegs() []seg {
 	}
 	suffix := "> "
 	if s.target != nil && (s.target.kind == dmKind || s.target.kind == statusKind) {
-		switch s.target.mode {
+		switch s.mode {
 		case modeCLI:
 			suffix = "# "
 		case modeRequest:

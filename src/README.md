@@ -311,6 +311,7 @@ uppercase but `alt+q` and `alt+Q` are the same slot. Alt-modified keys are for
 slot selection only. Ctrl keys are the other controls. Empty slots are skipped
 by slot selection and by `Ctrl+Tab`/`Ctrl+Shift+Tab`. Sources in `manual` are
 not bound to a slot at all until opened explicitly, so they use no slot key.
+Closing a slot resets its input mode and channel scope override.
 
 The bottom line is the prompt, followed by the input you are typing. A data
 slot's prompt is:
