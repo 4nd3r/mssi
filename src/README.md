@@ -82,10 +82,10 @@ hover inversion.
 
 Only one `mssi` runs per device target. Runtime files live in
 `$XDG_RUNTIME_DIR/mssi` (fallback `/run/user/<uid>/mssi`) as
-`md5(device_key)`, mode `0600`, held under an exclusive `flock` for the
+`md5(device_addr)`, mode `0600`, held under an exclusive `flock` for the
 process lifetime with the PID inside. Serial symlinks resolve to the real
-device for `device_key`, so `/dev/serial/by-id/...` and `/dev/ttyACM0` are the
-same target; BLE MAC keys are uppercased and TCP keys stay as entered. The
+device for `device_addr`, so `/dev/serial/by-id/...` and `/dev/ttyACM0` are the
+same target; BLE MAC addresses are uppercased and TCP addresses stay as entered. The
 original target is still used to open the device and in logs, so a stable
 serial path is shown as configured. Starting against a busy device sends
 SIGTERM to the running instance and waits up to 5 seconds for it to release

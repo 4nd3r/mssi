@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func TestDeviceKey(t *testing.T) {
+func TestDeviceAddr(t *testing.T) {
 	dir := t.TempDir()
 	realDev := filepath.Join(dir, "ttyACM0")
 	if err := os.WriteFile(realDev, nil, 0o600); err != nil {
@@ -24,15 +24,15 @@ func TestDeviceKey(t *testing.T) {
 	if err := os.Symlink(realDev, stable); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := deviceKey(stable), deviceKey(realDev); got != want {
-		t.Fatalf("stable path key = %q, real device key = %q", got, want)
+	if got, want := deviceAddr(stable), deviceAddr(realDev); got != want {
+		t.Fatalf("stable path addr = %q, real device addr = %q", got, want)
 	}
-	if got, want := deviceKey("aa:bb:cc:dd:ee:ff"), "AA:BB:CC:DD:EE:FF"; got != want {
-		t.Fatalf("BLE key = %q, want %q", got, want)
+	if got, want := deviceAddr("aa:bb:cc:dd:ee:ff"), "AA:BB:CC:DD:EE:FF"; got != want {
+		t.Fatalf("BLE addr = %q, want %q", got, want)
 	}
 	for _, host := range []string{"192.168.1.50", "Example.Example", "host:5001"} {
-		if got := deviceKey(host); got != host {
-			t.Errorf("host key %q changed to %q", host, got)
+		if got := deviceAddr(host); got != host {
+			t.Errorf("host addr %q changed to %q", host, got)
 		}
 	}
 }

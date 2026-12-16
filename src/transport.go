@@ -39,11 +39,11 @@ func classifyTransport(arg string) transportKind {
 	return transportTCP
 }
 
-// deviceKey is the identity used to detect another instance on the same
+// deviceAddr is the identity used to detect another instance on the same
 // device. Serial paths are resolved through symlinks so a stable path and its
 // /dev/ttyACMx target match; BLE MAC addresses are case-insensitive. TCP
 // targets stay as entered. The original target is kept for opening and logs.
-func deviceKey(target string) string {
+func deviceAddr(target string) string {
 	switch classifyTransport(target) {
 	case transportSerial:
 		if resolved, err := filepath.EvalSymlinks(target); err == nil {

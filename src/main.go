@@ -55,7 +55,7 @@ func main() {
 		os.Exit(2)
 	}
 
-	lock, stoppedPID, err := d.acquireInstance(deviceKey(target), os.Getpid())
+	lock, stoppedPID, err := d.acquireInstance(deviceAddr(target), os.Getpid())
 	if err != nil {
 		fatal("instance", err)
 	}
