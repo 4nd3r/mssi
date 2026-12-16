@@ -82,12 +82,8 @@ func (a *App) openDM(c contact) {
 
 func (a *App) focusSlot(i int) {
 	if i != a.cur {
-		a.savePrompt()
-		a.slots[a.cur].histPos = 0
-		a.slots[a.cur].draft = ""
-		a.prevSlot = a.cur + 1
-		a.cur = i
-		a.restorePrompt(i)
+		a.switchSlot(i)
+		return
 	}
 	a.slots[i].activity = false
 	a.dirty = true
