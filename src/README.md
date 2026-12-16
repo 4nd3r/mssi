@@ -58,8 +58,8 @@ architectures and terminal environments are untested.
 | `ctrl+d` | close the current channel/DM slot (unless pinned) |
 | `ctrl+q` | quit (SIGTERM quits through the same cleanup path) |
 
-Mouse input is not captured, so native terminal selection, copy/paste and
-scrollback work normally.
+Mouse input is not captured, so native terminal selection and copy/paste work
+normally. Scrolling is not supported; see Known limitations below.
 
 ## Single instance
 
@@ -478,9 +478,10 @@ XDG directories.
 | passwords | no password prompting or saved passwords. Login uses the guest default or an explicit `l <password>` argument |
 | DM observers/repeats | need the ECDH private key, which `mssi` does not export |
 | DM retries | a DM with no ACK is not retried (sent once, `attempt=0`) |
-| path discovery | informational only. `p` applies the received-via path explicitly |
+| path discovery | `d`/`discover` is informational only. `p` discovers and applies the received-via path explicitly |
 | receive time | no local receive time. The sender timestamp is shown and stored |
 | long packets | packets that do not fit the companion's 176-byte serial frame can miss RX-log metadata (scope and repeats) |
+| scrollback | terminal scrollback/mouse-wheel scrolling of the transcript is not supported: `mssi` uses the alternate screen and full-screen redraw. Scroll the transcript with `PgUp`/`PgDn`; native text selection and copy/paste work because mouse input is not captured |
 | UI | BLE and advert/notification UI are not implemented |
 
 ## Code review
