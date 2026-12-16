@@ -298,7 +298,7 @@ stable sorted key order. Optional fields are omitted when zero/false/nil.
 |---|---|
 | prompt draft | kept per slot. Switching away and back restores draft and cursor. Submitting consumes it |
 | prompt history | 100 entries per channel, contact or control slot, persisted separately from message history |
-| message history | 1000 messages per channel/contact conversation, stored as JSON and restored when opened |
+| message history | 1000 messages per channel/contact conversation, stored as JSON and restored when first loaded or opened |
 | transcript persistence | every data-slot line: chat, CLI, request inputs (`!login`, `!status`, ...), request replies and local send errors |
 | request arguments | persisted as typed, so login passwords appear in message and prompt history |
 | control slot | logs and notices are not persisted |

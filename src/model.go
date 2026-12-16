@@ -169,8 +169,7 @@ type slot struct {
 
 func newSlot() *slot { return &slot{source: &source{}} }
 
-// title is what the prompt shows: the name, prefixed by the 6-byte public key
-// prefix for contacts.
+// title is what the prompt shows: the channel or contact name.
 func (s *slot) title() string {
 	if s == nil || s.source == nil || s.target == nil {
 		return ""

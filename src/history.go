@@ -3,7 +3,7 @@
 
 package main
 
-// historyMove walks the slot's prompt history; d > 0 goes back in time.
+// historyMove walks the current source's prompt history; d > 0 goes back in time.
 func (a *App) historyMove(d int) {
 	s := a.slots[a.cur]
 	n := len(s.hist)
@@ -34,7 +34,7 @@ func (a *App) historyMove(d int) {
 	a.dirty = true
 }
 
-// recordHistory appends a submitted line to the slot's history and file,
+// recordHistory appends a submitted line to the source's history and file,
 // unless it repeats the previous entry.
 func (a *App) recordHistory(s *slot, text string) {
 	if n := len(s.hist); n > 0 && s.hist[n-1] == text {

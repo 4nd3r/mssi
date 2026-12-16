@@ -119,7 +119,7 @@ func (a *App) addSlotMessageSrc(src *source, sender, text string, own bool) *lin
 	return a.addMsgSrc(src, m)
 }
 
-// addMsg appends a chat line to a slot and persists the slot's messages.
+// addMsg appends a chat line to a slot's source and persists its messages.
 func (a *App) addMsg(i int, m *message) *line {
 	if i < 0 || i >= len(a.slots) {
 		return nil

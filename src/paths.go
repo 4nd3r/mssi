@@ -1,4 +1,4 @@
-// XDG paths: config and state directories, hashed per-slot state file names and
+// XDG paths: config and state directories, hashed per-source state file names and
 // atomic file replacement. Nothing here knows about messages or the UI.
 package main
 
@@ -56,7 +56,7 @@ func (d dirs) ensure() error {
 	return os.MkdirAll(d.state, 0o700)
 }
 
-// maxPromptHistory caps the prompt history per slot.
+// maxPromptHistory caps the prompt history per source or control slot.
 const maxPromptHistory = 100
 
 // loadHistory reads a prompt history file, one entry per line. A missing or
