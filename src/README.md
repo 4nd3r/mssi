@@ -181,8 +181,8 @@ is local and sends nothing to the companion.
 | `n` | `neighbours` | fetch neighbours list | `total N`, then sorted `<prefix> heard=Ns snr=XdB` rows |
 | `r` | `regions` | fetch region names | sorted region names, one per line |
 | `o` | `owner` | fetch owner info | owner text lines, split on newlines and order preserved |
-| `c` | `clock` | fetch clock and features | `clock T`, `features <flags>` |
-| `m` | `mma` | fetch min/max/avg for optional `[from_secs] [to_secs]`, defaulting to 3600 and 0 seconds ago | `clock T`, then sorted `channelN type min=.. max=.. avg=..` rows |
+| `c` | `clock` | fetch clock | time as `YYYY-MM-DD HH:MM:SS` local time, or `never` for 0 |
+| `m` | `mma` | fetch min/max/avg for optional `[from_secs] [to_secs]`, defaulting to 3600 and 0 seconds ago | sorted `channelN type min=.. max=.. avg=..` rows |
 | `d` | `discover` | path discovery only, never applies it | `received via <path>`, `replied via <path>` |
 | `p` | `path` | explicit contact path control | `path set from <old> to <new>` |
 

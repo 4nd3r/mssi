@@ -768,7 +768,7 @@ func TestBinaryAndDiscoveryReplies(t *testing.T) {
 		" rpt total 2",
 		" rpt *", " rpt tartu",
 		" rpt second", " rpt first",
-		" rpt features bridge-uart,disabled",
+		" rpt " + fmtUnix(123),
 		" rpt channel1 temperature min=10 max=20 avg=15",
 		" rpt 010203", // malformed ACL falls back to hex
 		" rpt received via AABB,CCDD", " rpt replied via 11,22",
@@ -777,7 +777,10 @@ func TestBinaryAndDiscoveryReplies(t *testing.T) {
 			t.Errorf("slot = %q, want %q", got, want)
 		}
 	}
-	for _, unwanted := range []string{" rpt clock 1700", " rpt clock 99", " rpt region ", " rpt name node", " rpt owner "} {
+	for _, unwanted := range []string{
+		" rpt clock 1700", " rpt clock 99", " rpt clock 123", " rpt clock 55",
+		" rpt features ", " rpt region ", " rpt name node", " rpt owner ",
+	} {
 		if strings.Contains(got, unwanted) {
 			t.Errorf("slot = %q, must not contain %q", got, unwanted)
 		}
@@ -787,9 +790,6 @@ func TestBinaryAndDiscoveryReplies(t *testing.T) {
 	}
 	if a, b := strings.Index(got, " rpt total 2"), strings.Index(got, " rpt AAAAAAAAAAAA"); a < 0 || b < 0 || a > b {
 		t.Errorf("neighbours header must come before sorted rows: %q", got)
-	}
-	if a, b := strings.Index(got, " rpt clock 55"), strings.Index(got, " rpt channel1"); a < 0 || b < 0 || a > b {
-		t.Errorf("mma clock must come before sorted series: %q", got)
 	}
 	// An early binary reply (unknown tag) is buffered.
 	app.handlePush(companion.Response{

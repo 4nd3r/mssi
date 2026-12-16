@@ -854,7 +854,7 @@ func formatBinaryReply(label string, data []byte) []string {
 		if err != nil {
 			return raw
 		}
-		return []string{fmt.Sprintf("clock %d", r.Clock), "features " + anonFeatures(r.Features)}
+		return []string{fmtUnix(r.Clock)}
 	case "mma":
 		r, err := meshcore.ParseAvgMinMaxReply(data)
 		if err != nil {
@@ -866,7 +866,7 @@ func formatBinaryReply(label string, data []byte) []string {
 				s.Channel, lppTypeName(s.Type), s.Min, s.Max, s.Avg))
 		}
 		sort.Strings(lines)
-		return append([]string{fmt.Sprintf("clock %d", r.Clock)}, lines...)
+		return lines
 	}
 	return raw
 }
@@ -881,23 +881,6 @@ func aclLine(e meshcore.ACLEntry) string {
 		line += " alerts_hi"
 	}
 	return line
-}
-
-func anonFeatures(f byte) string {
-	var parts []string
-	switch f & 0x03 {
-	case 0x01:
-		parts = append(parts, "bridge-uart")
-	case 0x03:
-		parts = append(parts, "bridge-espnow")
-	}
-	if f&0x80 != 0 {
-		parts = append(parts, "disabled")
-	}
-	if len(parts) == 0 {
-		return "none"
-	}
-	return strings.Join(parts, ",")
 }
 
 // formatPath renders a path-length byte and its hop bytes like a contact path.
