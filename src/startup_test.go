@@ -118,8 +118,8 @@ func TestInitStartup(t *testing.T) {
 	if s.target == nil || s.target.kind != channelKind || s.target.name != "Public" {
 		t.Fatalf("open slot = %+v", s.target)
 	}
-	if !s.pinned || s.hidden {
-		t.Errorf("config-open slot pinned=%v hidden=%v", s.pinned, s.hidden)
+	if !s.pinned {
+		t.Error("config-open slot is not pinned")
 	}
 
 	select {

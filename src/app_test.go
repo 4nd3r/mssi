@@ -32,7 +32,7 @@ func TestSlotKeys(t *testing.T) {
 func TestActivityFlag(t *testing.T) {
 	app := &App{slots: make([]*slot, len(slotKeys)), updates: newUpdateQueue(), stop: make(chan struct{})}
 	for i := range app.slots {
-		app.slots[i] = &slot{}
+		app.slots[i] = newSlot()
 	}
 	app.addLine(1, "x")
 	if !app.slots[1].activity {
@@ -70,6 +70,13 @@ func TestStepSlotSkipsEmpty(t *testing.T) {
 
 // texts returns the text of a slot's lines, for assertions.
 func (s *slot) texts() []string {
+	if s == nil || s.source == nil {
+		return nil
+	}
+	return s.source.texts()
+}
+
+func (s *source) texts() []string {
 	out := make([]string, len(s.lines))
 	for i, l := range s.lines {
 		out[i] = l.text
@@ -80,7 +87,7 @@ func (s *slot) texts() []string {
 func testApp() *App {
 	app := &App{slots: make([]*slot, len(slotKeys)), updates: newUpdateQueue(), stop: make(chan struct{})}
 	for i := range app.slots {
-		app.slots[i] = &slot{}
+		app.slots[i] = newSlot()
 	}
 	app.slots[0].target = &target{kind: "status"}
 	return app

@@ -1,7 +1,8 @@
-// Core data model: the App, its slots and lines, target kinds, the ordered
-// queue of posted UI updates and the low-level line helpers. The UI goroutine
-// owns App state except atomic mqtt and link I/O; background goroutines post
-// closures through updateQueue. See ui.go/render.go for loop and output.
+// Core data model: the App, its sources and visible slots, lines, target kinds,
+// the ordered queue of posted UI updates and the low-level line helpers. The UI
+// goroutine owns App state except atomic mqtt and link I/O; background
+// goroutines post closures through updateQueue. See source.go/slots.go for the
+// source/slot split and ui.go/render.go for loop and output.
 
 package main
 
@@ -47,9 +48,9 @@ const contactFlagFavourite = 1
 // line is one drawn chat line. msg is nil for command output and local
 // notices; chat lines carry their provenance so they can be persisted.
 type line struct {
-	text string
-	slot int // slot index, so metadata updates can rewrite the message file
-	msg  *message
+	text  string
+	owner *source // conversation that persists this line
+	msg   *message
 	// sender is the name column for a non-persisted data-slot line (request
 	// echo/reply, send error); chat lines use msg.Sender instead.
 	sender string
@@ -138,14 +139,13 @@ func (l *line) meta() string {
 	return s
 }
 
-type slot struct {
-	target   *target
-	lines    []*line
-	cleared  []*line // hidden by ctrl+l, kept in memory for persistence
-	activity bool
-	pinned   bool // opened from the config "open" list: ctrl+d keeps it
-	hidden   bool // manual: receives messages (and history) but never surfaces
-	off      int  // wrapped rows scrolled up from the tail; 0 = live
+// source is a channel or DM conversation: the target identity and all
+// persisted conversation state. Sources exist independently of keyboard slots;
+// a slot is only a user-facing binding to a source.
+type source struct {
+	target  *target
+	lines   []*line
+	cleared []*line // hidden by ctrl+l, kept in memory for persistence
 
 	scope      string   // session scope override for a channel ("" = unscoped)
 	scopeSet   bool     // whether the override is active at all
@@ -153,16 +153,26 @@ type slot struct {
 	histPos    int      // steps back from the newest entry; 0 = not browsing
 	draft      string   // input saved when history browsing started
 	histSource string   // channel PSK or contact pubkey in hex (control: device key)
+}
+
+// slot is one keyboard-selectable view: the control slot or a binding to one
+// source. View state lives here; transcript and history live on the source.
+type slot struct {
+	*source
+	activity bool
+	pinned   bool // opened from the config "open" list: ctrl+d keeps it
+	off      int  // wrapped rows scrolled up from the tail; 0 = live
 
 	pending    []rune // unsubmitted input while this slot is not focused
 	pendingPos int    // cursor position in pending
-
 }
+
+func newSlot() *slot { return &slot{source: &source{}} }
 
 // title is what the prompt shows: the name, prefixed by the 6-byte public key
 // prefix for contacts.
 func (s *slot) title() string {
-	if s.target == nil {
+	if s == nil || s.source == nil || s.target == nil {
 		return ""
 	}
 	return s.target.name
@@ -172,8 +182,9 @@ type App struct {
 	scr  tcell.Screen
 	link *Link
 
-	slots []*slot
-	cur   int
+	slots   []*slot
+	sources map[sourceKey]*source
+	cur     int
 
 	input  []rune
 	curPos int
@@ -240,7 +251,7 @@ func NewApp(scr tcell.Screen, link *Link, d dirs, cfg *scopeConfig) *App {
 	}
 	a.slots = make([]*slot, len(slotKeys))
 	for i := range a.slots {
-		a.slots[i] = &slot{}
+		a.slots[i] = newSlot()
 	}
 	a.slots[0].target = &target{kind: statusKind}
 	if link != nil {
@@ -296,7 +307,7 @@ func (a *App) post(f func()) { a.updates.post(f) }
 
 // control prints a line of command output in the control slot.
 func (a *App) control(text string) *line {
-	l := a.append(0, text)
+	l := a.appendLineTo(a.slots[0].source, text)
 	a.markControl()
 	a.dirty = true
 	return l
@@ -322,21 +333,20 @@ func activityKey(i int) string {
 // note prints straight into the control slot without a separator (used for
 // traffic that is not command output).
 func (a *App) note(text string) {
-	a.append(0, text)
+	a.appendLineTo(a.slots[0].source, text)
 	a.markControl()
 	a.dirty = true
 }
 
-// append adds a line to a slot. If the slot is scrolled up, its offset is
-// advanced by the line's wrapped height so the visible text stays anchored
-// instead of jumping when new messages arrive.
-func (a *App) append(i int, text string) *line {
-	s := a.slots[i]
-	l := &line{text: text, slot: i}
-	if s.off > 0 {
+// appendLineTo adds a line to a source. If the source is bound to a scrolled
+// slot, its offset is advanced by the line's wrapped height so the visible
+// text stays anchored instead of jumping when new messages arrive.
+func (a *App) appendLineTo(src *source, text string) *line {
+	l := &line{text: text, owner: src}
+	if i, s := a.slotForSource(src); i >= 0 && s.off > 0 {
 		s.off += a.lineRows(l)
 	}
-	s.lines = append(s.lines, l)
+	src.lines = append(src.lines, l)
 	return l
 }
 
@@ -355,8 +365,12 @@ func (a *App) lineRows(l *line) int {
 // adjustScrolledLine adds the height difference when fields set after append
 // (message meta, listing tail) change a line's wrapped height.
 func (a *App) adjustScrolledLine(i int, l *line, oldRows int) {
-	s := a.slots[i]
-	if s.off <= 0 || a.scr == nil {
+	a.adjustScrolledLineFor(a.slots[i].source, l, oldRows)
+}
+
+func (a *App) adjustScrolledLineFor(src *source, l *line, oldRows int) {
+	i, s := a.slotForSource(src)
+	if i < 0 || s.off <= 0 || a.scr == nil {
 		return
 	}
 	s.off += a.lineRows(l) - oldRows
@@ -369,8 +383,16 @@ func (a *App) addLine(i int, text string) *line {
 	if i < 0 || i >= len(a.slots) {
 		return nil
 	}
-	l := a.append(i, text)
-	if i != a.cur && !a.slots[i].hidden {
+	return a.addLineSrc(a.slots[i].source, text)
+}
+
+// addLineSrc adds a line to a source and flags activity on its bound slot.
+func (a *App) addLineSrc(src *source, text string) *line {
+	if src == nil {
+		return nil
+	}
+	l := a.appendLineTo(src, text)
+	if i, _ := a.slotForSource(src); i >= 0 && i != a.cur {
 		a.slots[i].activity = true
 	}
 	a.dirty = true

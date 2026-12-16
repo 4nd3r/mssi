@@ -1,4 +1,4 @@
-// Prompt history: recall, recording, per-slot load and persistence error
+// Prompt history: recall, recording, per-source load and persistence error
 // reporting.
 
 package main
@@ -63,21 +63,30 @@ func (a *App) noteStateErr(err error) {
 	a.logError("state", "%s", msg)
 }
 
-// loadSlotState (re)reads a slot's prompt history and message history: used
-// when a slot is opened. source is the channel PSK or contact public key in
-// hex.
+// loadSlotState (re)reads a source's prompt history and message history: used
+// when a source is first loaded. source is the channel PSK or contact public
+// key in hex.
 func (a *App) loadSlotState(i int, source string) {
-	a.loadHistory(a.slots[i], source)
-	a.loadSlotMessages(i)
+	a.loadSourceState(a.slots[i].source, source)
 }
 
-// loadHistory (re)reads a slot's prompt history file.
+func (a *App) loadSourceState(src *source, sourceID string) {
+	a.loadHistorySource(src, sourceID)
+	a.loadSourceMessages(src)
+	a.rememberSource(src)
+}
+
+// loadHistory (re)reads a source's prompt history file.
 func (a *App) loadHistory(s *slot, source string) {
-	s.histSource = source
-	s.histPos = 0
-	s.draft = ""
-	s.hist = nil
+	a.loadHistorySource(s.source, source)
+}
+
+func (a *App) loadHistorySource(dst *source, source string) {
+	dst.histSource = source
+	dst.histPos = 0
+	dst.draft = ""
+	dst.hist = nil
 	if a.dirs.state != "" && a.devKey != "" && source != "" {
-		s.hist = loadHistory(a.dirs.stateFile(a.devKey, "prompt", source))
+		dst.hist = loadHistory(a.dirs.stateFile(a.devKey, "prompt", source))
 	}
 }

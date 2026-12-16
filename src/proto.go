@@ -283,7 +283,11 @@ func (a *App) fetchContacts() ([]contact, error) {
 // All slot/contact state is read here, on the UI goroutine; the goroutine below
 // only performs link requests, so it never races the UI.
 func (a *App) send(i int, text string) {
-	t := *a.slots[i].target
+	src := a.slots[i].source
+	if src == nil || src.target == nil {
+		return
+	}
+	t := *src.target
 
 	var plan sendScopePlan
 	txtType := byte(companion.TxtTypePlain)
@@ -356,11 +360,7 @@ func (a *App) send(i int, text string) {
 		}
 		if err != nil {
 			a.post(func() {
-				if j := a.echoSlot(i, t); j >= 0 {
-					a.addSlotMessage(j, a.self, "not sent: "+err.Error(), false)
-				} else {
-					a.logError("send", "not sent: %v", err)
-				}
+				a.addSlotMessageSrc(src, a.self, "not sent: "+err.Error(), false)
 			})
 			return
 		}
@@ -374,13 +374,8 @@ func (a *App) send(i int, text string) {
 				}
 				a.logDebug("send", "dm=%X ts=%d text=%q", t.prefix[:], ts, text)
 			}
-			j := a.echoSlot(i, t)
-			if j < 0 {
-				a.note(chatLine(ts, t.name, text))
-				return
-			}
 			key := chanKey{ch: t.chIdx, ts: ts, sender: a.self, text: textKey(text)}
-			a.dropPriorSend(j, text, t, key)
+			a.dropPriorSend(src, text, t, key)
 			if a.discarded != nil {
 				delete(a.discarded, key) // resend in the same second reuses the key
 			}
@@ -390,7 +385,7 @@ func (a *App) send(i int, text string) {
 				Message:   text,
 				Own:       true, Obs: a.observerCount(key), Scope: scope,
 			}
-			l := a.addMsg(j, m)
+			l := a.addMsgSrc(src, m)
 			if l == nil {
 				return
 			}
@@ -404,49 +399,6 @@ func (a *App) send(i int, text string) {
 			}
 		})
 	}()
-}
-
-// echoSlot returns the slot for our own-send echo. If the original slot was
-// closed or repurposed while the send was in flight, the channel/contact is
-// opened hidden instead: the echo (and its history) survives without stealing
-// focus or popping a window the user just closed.
-func (a *App) echoSlot(i int, t target) int {
-	if i >= 0 && i < len(a.slots) && a.slots[i].target != nil && *a.slots[i].target == t {
-		return i
-	}
-	switch t.kind {
-	case channelKind:
-		for j := range a.slots {
-			if tg := a.slots[j].target; tg != nil && tg.kind == channelKind && tg.chIdx == t.chIdx {
-				return j
-			}
-		}
-		j := a.channelSlot(t.chIdx)
-		if j >= 0 {
-			a.slots[j].hidden = true
-		}
-		return j
-	case dmKind:
-		for j := range a.slots {
-			if tg := a.slots[j].target; tg != nil && tg.kind == dmKind && tg.prefix == t.prefix {
-				return j
-			}
-		}
-		if c, ok := a.contactByPrefix(t.prefix); ok {
-			j := a.dmSlot(c)
-			if j >= 0 {
-				a.slots[j].hidden = true
-			}
-			return j
-		}
-		if j := a.freeSlot(); j >= 0 {
-			tg := t
-			a.slots[j].target = &tg
-			a.slots[j].hidden = true
-			return j
-		}
-	}
-	return -1
 }
 
 // runCLI sends one control-slot line from "# " mode to the companion's own CLI
@@ -773,10 +725,9 @@ func (a *App) channelMessageFrom(idx int, ts uint32, pathLen byte, text string, 
 			a.channelRef(idx), ts, shortText(body))
 		return
 	}
-	i := a.channelSlot(idx)
-	if i < 0 {
+	src := a.sourceForChannel(idx)
+	if i := a.autoBindSource(src); i < 0 && !a.sourceManual(src) {
 		a.logWarn("mesh", "no free slot: %s", a.formatChannel(ts, text))
-		return
 	}
 	a.logDebug("mesh", "delivery channel=%s sender=%q ts=%d path=%d text=%q",
 		a.channelRef(idx), nick, ts, pathLen, shortText(body))
@@ -794,7 +745,7 @@ func (a *App) channelMessageFrom(idx int, ts uint32, pathLen byte, text string, 
 	if rec.line == nil {
 		// The message may already be on screen from the restored history (seen
 		// on the broker while this radio was away): merge into that line.
-		if l := findChannelLine(a.slots[i], ts, nick, body); l != nil {
+		if l := findChannelLine(src, ts, nick, body); l != nil {
 			rec.line = l
 			if l.msg != nil {
 				if rec.scope == "" {
@@ -817,10 +768,10 @@ func (a *App) channelMessageFrom(idx int, ts uint32, pathLen byte, text string, 
 			Message:   body,
 			Obs:       a.observerCount(key), Queued: fromCache,
 		}
-		rec.line = a.addMsg(i, m)
+		rec.line = a.addMsgSrc(src, m)
 	} else if fromCache && rec.line.msg != nil && !rec.line.msg.Queued {
 		rec.line.msg.Queued = true
-		a.saveSlotMessages(rec.line.slot)
+		a.saveSourceMessages(src)
 	}
 	a.applyChanRec(rec)
 }
@@ -828,7 +779,10 @@ func (a *App) channelMessageFrom(idx int, ts uint32, pathLen byte, text string, 
 // findChannelLine looks for an existing line for a channel message, used to
 // merge a delivery into a line restored from history. The delivered text may be
 // truncated by the companion, so one text being a prefix of the other counts.
-func findChannelLine(s *slot, ts uint32, sender, text string) *line {
+func findChannelLine(s *source, ts uint32, sender, text string) *line {
+	if s == nil {
+		return nil
+	}
 	for _, l := range s.lines {
 		if l.msg == nil || l.msg.Timestamp != ts || l.msg.Sender != sender {
 			continue
@@ -840,42 +794,21 @@ func findChannelLine(s *slot, ts uint32, sender, text string) *line {
 	return nil
 }
 
-// findChannelLineAnywhere looks for a channel message line in any slot showing
-// that channel. Broker publications use it to merge into restored history
-// instead of creating a duplicate line.
+// findChannelLineAnywhere looks for a channel message line in the channel's
+// source. Broker publications use it to merge into restored history instead of
+// creating a duplicate line.
 func (a *App) findChannelLineAnywhere(chIdx int, ts uint32, sender, text string) *line {
-	for i := range a.slots {
-		if t := a.slots[i].target; t == nil || t.kind != channelKind || t.chIdx != chIdx {
-			continue
-		}
-		if l := findChannelLine(a.slots[i], ts, sender, text); l != nil {
-			return l
-		}
+	src := a.findSource(channelSourceKey(chIdx))
+	if src == nil {
+		return nil
 	}
-	return nil
+	return findChannelLine(src, ts, sender, text)
 }
 
 // sameMessageText compares two copies of a message text; the companion can
 // truncate the text it delivers, so a prefix match is accepted.
 func sameMessageText(a, b string) bool {
 	return a == b || strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
-}
-
-// channelSlot returns the slot showing a channel, opening one if needed.
-func (a *App) channelSlot(idx int) int {
-	for j := range a.slots {
-		if t := a.slots[j].target; t != nil && t.kind == channelKind && t.chIdx == idx {
-			return j
-		}
-	}
-	i := a.freeSlot()
-	if i < 0 {
-		return -1
-	}
-	a.slots[i].hidden = a.manualChannel(idx)
-	a.slots[i].target = &target{kind: channelKind, name: a.channelName(idx), chIdx: idx}
-	a.loadSlotState(i, a.channelHistID(idx))
-	return i
 }
 
 func (a *App) contactByPrefix(prefix [6]byte) (contact, bool) {
@@ -896,50 +829,36 @@ func (a *App) contactMessageFrom(prefix [6]byte, ts uint32, pathLen byte, txtTyp
 	a.logDebug("mesh", "delivery dm=%X ts=%d path=%d type=%d text=%q",
 		prefix[:], ts, pathLen, txtType, shortText(replyText(txtType, text)))
 	text = replyText(txtType, text)
-	i := -1
-	for j := range a.slots {
-		if t := a.slots[j].target; t != nil && t.kind == dmKind && t.prefix == prefix {
-			i = j
-			break
-		}
-	}
-	if i < 0 {
-		i = a.freeSlot()
-		if i < 0 {
-			a.logWarn("mesh", "no free slot: %s", chatLine(ts, a.contactName(prefix), text))
-			return
-		}
-		a.slots[i].hidden = a.manualPrefix(prefix)
-		a.slots[i].target = a.dmTarget(prefix, a.contactName(prefix))
-		id := ""
-		if c, ok := a.contactByPrefix(prefix); ok {
-			id = hex.EncodeToString(c.Pub[:])
-		}
-		a.loadSlotState(i, id)
+	src := a.sourceForDM(prefix)
+	if i := a.autoBindSource(src); i < 0 && !a.sourceManual(src) {
+		a.logWarn("mesh", "no free slot: %s", chatLine(ts, a.contactName(prefix), text))
 	}
 	// A retry is a new packet (the attempt byte changes the payload), so the
 	// device can deliver the same message twice. Fold it into the existing line.
-	if l := dmLine(a.slots[i], ts, text); l != nil {
+	if l := dmLine(src, ts, text); l != nil {
 		if fromCache && l.msg != nil && !l.msg.Queued {
 			l.msg.Queued = true
-			a.saveSlotMessages(l.slot)
+			a.saveSourceMessages(src)
 		}
 		a.mergeDM(l, pathLen)
 		return
 	}
 
-	m := &message{Timestamp: ts, Sender: a.slots[i].target.name, Message: text,
+	m := &message{Timestamp: ts, Sender: src.target.name, Message: text,
 		Queued: fromCache}
 	if pathLen != outPathUnknown {
 		h := int(pathLen & pathHashMask)
 		m.Hops = &h
 	}
-	a.addMsg(i, m)
+	a.addMsgSrc(src, m)
 }
 
 // dmLine finds an already displayed DM with the same sender timestamp and
 // text: a retry reuses both.
-func dmLine(s *slot, ts uint32, text string) *line {
+func dmLine(s *source, ts uint32, text string) *line {
+	if s == nil {
+		return nil
+	}
 	for _, l := range s.lines {
 		if l.msg != nil && l.msg.Timestamp == ts && l.msg.Message == text {
 			return l
@@ -962,7 +881,7 @@ func (a *App) mergeDM(l *line, pathLen byte) {
 		return
 	}
 	l.msg.Hops = &h
-	a.saveSlotMessages(l.slot)
+	a.saveSourceMessages(l.owner)
 	a.dirty = true
 }
 

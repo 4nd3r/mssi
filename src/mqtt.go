@@ -252,7 +252,7 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 	if l := a.sentChan[obs.key]; l != nil {
 		if l.msg != nil && l.msg.Obs != len(set) {
 			l.msg.Obs = len(set)
-			a.saveSlotMessages(l.slot)
+			a.saveSourceMessages(l.owner)
 			a.dirty = true
 			a.logDebug("mqtt", "observers channel=%s sender=%q ts=%d count=%d text=%q",
 				a.channelRef(obs.key.ch), obs.sender, obs.key.ts, len(set), shortText(obs.text))
@@ -283,11 +283,11 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 		if a.isSelf(obs.sender) {
 			return
 		}
-		i := a.channelSlot(obs.key.ch)
-		if i < 0 {
-			return
+		src := a.sourceForChannel(obs.key.ch)
+		if i := a.autoBindSource(src); i < 0 && !a.sourceManual(src) {
+			a.logWarn("mesh", "no free slot: %s", a.formatChannel(obs.key.ts, obs.sender+": "+obs.text))
 		}
-		l := a.addMsg(i, &message{
+		l := a.addMsgSrc(src, &message{
 			Timestamp: obs.key.ts,
 			Sender:    obs.sender,
 			Message:   obs.text,
@@ -305,7 +305,7 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 	a.applyChanRec(rec)
 	if l := rec.line; l.msg != nil && l.msg.Obs != len(set) {
 		l.msg.Obs = len(set)
-		a.saveSlotMessages(l.slot)
+		a.saveSourceMessages(l.owner)
 		a.dirty = true
 		a.logDebug("mqtt", "observers channel=%s sender=%q ts=%d count=%d text=%q",
 			a.channelRef(obs.key.ch), obs.sender, obs.key.ts, len(set), shortText(obs.text))

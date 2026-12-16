@@ -241,7 +241,7 @@ func (a *App) attachSlotKeys(es []listEntry) {
 	dmKey := make(map[[6]byte]string)
 	for i := 1; i < len(a.slots); i++ {
 		s := a.slots[i]
-		if s.target == nil || s.hidden {
+		if s.target == nil {
 			continue
 		}
 		switch s.target.kind {
@@ -370,14 +370,13 @@ func (a *App) openConfiguredSlots() {
 		}
 		var i int
 		if e.chIdx >= 0 {
-			i = a.channelSlot(e.chIdx)
+			i = a.openSource(a.sourceForChannel(e.chIdx))
 		} else {
-			i = a.dmSlot(e.dm)
+			i = a.openSource(a.sourceForContact(e.dm))
 		}
 		if i < 0 {
 			continue
 		}
-		a.slots[i].hidden = false
 		a.slots[i].pinned = true
 	}
 }
@@ -400,8 +399,9 @@ func (a *App) manualPrefix(prefix [6]byte) bool {
 
 // applyManual resolves the config "manual" list to channel indexes and contact
 // public keys, with the same unique-match rule as "open" (ambiguous or unknown
-// entries are ignored). Manual slots are created hidden: messages are still
-// stored and persisted, but no slot pops up and no activity is shown.
+// entries are ignored). Manual sources never auto-bind to a visible slot:
+// messages are still stored and persisted, but no window pops up and no
+// activity is shown.
 func (a *App) applyManual() {
 	if a.scopes == nil {
 		return

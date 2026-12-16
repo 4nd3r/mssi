@@ -1,7 +1,7 @@
 BIN := mssi
 SRC := src
 
-.PHONY: all build test race cover vet fmt install smoke mqtt-test clean
+.PHONY: all build test race cover vet fmt install smoke clean
 
 all: build
 
@@ -30,10 +30,6 @@ install: build
 
 smoke: build
 	python3 $(SRC)/smoke.py
-
-# Opt-in test against a real observer broker (default mqtt.meshcore.ee).
-mqtt-test:
-	MSSI_TEST_MQTT=1 go -C $(SRC) test -run MQTTIntegration -v ./...
 
 clean:
 	rm -f $(BIN)

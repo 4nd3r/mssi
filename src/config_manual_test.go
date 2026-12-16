@@ -29,9 +29,9 @@ func findSlot(app *App, kind string, chIdx int) int {
 	return -1
 }
 
-// TestManualChannel: a manual channel gets a hidden slot with the message stored,
-// no activity and no way to reach it accidentally; opening it explicitly
-// reveals it.
+// TestManualChannel: a manual channel gets a background source with the
+// message stored, no bound slot and no way to reach it accidentally; opening
+// it explicitly binds it to the first free slot.
 func TestManualChannel(t *testing.T) {
 	scr := tcell.NewSimulationScreen("UTF-8")
 	if err := scr.Init(); err != nil {
@@ -46,49 +46,47 @@ func TestManualChannel(t *testing.T) {
 	app.applyManual()
 
 	app.channelMessage(1, 1000, 2, "dave: hi")
-	i := findSlot(app, "channel", 1)
-	if i < 0 {
-		t.Fatal("manual message created no slot at all")
+	if i := findSlot(app, "channel", 1); i >= 0 {
+		t.Fatalf("manual traffic must not bind a visible slot (bound to %d)", i)
 	}
-	s := app.slots[i]
-	if !s.hidden {
-		t.Fatal("manual slot must be hidden")
+	src := app.findSource(channelSourceKey(1))
+	if src == nil {
+		t.Fatal("manual message did not create a background source")
 	}
-	if s.activity {
-		t.Fatal("manual slot must not flag activity")
-	}
-	if len(s.lines) != 1 || s.lines[0].msg == nil {
-		t.Fatalf("message not stored: %q", s.texts())
+	if len(src.lines) != 1 || src.lines[0].msg == nil {
+		t.Fatalf("message not stored: %q", src.texts())
 	}
 
 	// Not reachable with alt+key or stepping.
 	app.cur = 0
 	app.handleKey(tcell.NewEventKey(tcell.KeyRune, '2', tcell.ModAlt))
 	if app.cur != 0 {
-		t.Fatalf("alt+2 entered a hidden slot %d", app.cur+1)
+		t.Fatalf("alt+2 entered an unbound slot %d", app.cur+1)
 	}
 	app.stepSlot(1)
 	if app.cur != 0 {
-		t.Fatalf("stepping entered a hidden slot %d", app.cur+1)
+		t.Fatalf("stepping entered an unbound slot %d", app.cur+1)
 	}
 
 	// Not listed by "o".
 	app.command("o")
 	if texts := app.slots[0].texts(); len(texts) != 1 {
-		t.Fatalf("hidden slot listed: %q", texts)
+		t.Fatalf("unbound source listed: %q", texts)
 	}
 
-	// Explicit open reveals it, keeping the stored message.
+	// Explicit open binds it to the first free visible slot, keeping the
+	// stored message.
 	app.cur = 0
 	app.command("o mesh")
-	if got := app.cur; got != i {
-		t.Fatalf("o mesh focused slot %d, want %d", got+1, i+1)
+	if got := app.cur; got != 1 {
+		t.Fatalf("o mesh focused slot %d, want 1", got+1)
 	}
-	if app.slots[i].hidden || app.slots[i].target == nil {
-		t.Fatal("explicit open must reveal the slot")
+	opened := findSlot(app, "channel", 1)
+	if opened != 1 || app.slots[opened].target == nil {
+		t.Fatalf("explicit open slot = %d target=%v", opened, app.slots[opened].target)
 	}
-	if len(app.slots[i].lines) != 1 {
-		t.Fatal("messages lost when revealing the slot")
+	if len(app.slots[opened].lines) != 1 {
+		t.Fatal("messages lost when revealing the source")
 	}
 }
 
@@ -125,20 +123,17 @@ func TestManualContact(t *testing.T) {
 
 	prefix := [6]byte{1, 1, 1, 1, 1, 1}
 	app.contactMessage(prefix, 1000, 0xFF, companion.TxtTypePlain, "hi")
-	i := -1
+	src := app.findSource(dmSourceKey(prefix))
+	if src == nil {
+		t.Fatal("manual DM created no background source")
+	}
 	for j := 1; j < len(app.slots); j++ {
-		if t := app.slots[j].target; t != nil && t.kind == "dm" && t.prefix == prefix {
-			i = j
+		if tg := app.slots[j].target; tg != nil && tg.kind == dmKind && tg.prefix == prefix {
+			t.Fatalf("manual DM bound to visible slot %d", j)
 		}
 	}
-	if i < 0 {
-		t.Fatal("manual DM created no slot")
-	}
-	if !app.slots[i].hidden || app.slots[i].activity {
-		t.Fatalf("manual DM slot hidden=%v activity=%v", app.slots[i].hidden, app.slots[i].activity)
-	}
-	if len(app.slots[i].lines) != 1 {
-		t.Fatalf("message not stored: %q", app.slots[i].texts())
+	if len(src.lines) != 1 {
+		t.Fatalf("message not stored: %q", src.texts())
 	}
 
 	// Config "open" wins over manual: it reveals and pins the slot.
@@ -153,7 +148,7 @@ func TestManualContact(t *testing.T) {
 			j = k
 		}
 	}
-	if j < 0 || app2.slots[j].hidden || !app2.slots[j].pinned {
+	if j < 0 || !app2.slots[j].pinned {
 		t.Fatalf("configured open+manual slot: %+v", app2.slots[j])
 	}
 
@@ -171,7 +166,7 @@ func TestManualContact(t *testing.T) {
 			ch = app3.slots[k]
 		}
 	}
-	if ch == nil || ch.hidden || !ch.activity {
+	if ch == nil || !ch.activity {
 		t.Fatalf("open+manual slot: %+v", ch)
 	}
 	if len(ch.lines) != 1 {
@@ -192,5 +187,65 @@ func TestManualContact(t *testing.T) {
 		if tg := app4.slots[k].target; tg != nil && tg.kind == "channel" && !app4.slots[k].activity {
 			t.Fatal("explicitly opened manual channel must flag activity")
 		}
+	}
+}
+
+// TestManualTrafficDoesNotReserveKeys: unbound manual traffic must not consume
+// early slot keys. Test channel, then contact, then manual channel, then manual
+// contact; explicit opens take keys 1, 2, 3 and keep the buffered messages.
+func TestManualTrafficDoesNotReserveKeys(t *testing.T) {
+	app := listTestApp()
+	app.scopes = &scopeConfig{manual: []string{"mesh", "010101010101"}}
+	app.applyManual()
+
+	app.channelMessage(1, 1000, 2, "dave: hi")
+	prefix := [6]byte{1, 1, 1, 1, 1, 1}
+	app.contactMessage(prefix, 1001, 0xFF, companion.TxtTypePlain, "yo")
+
+	app.command("o Public")
+	if app.cur != 1 {
+		t.Fatalf("o Public focused slot %d, want 1", app.cur+1)
+	}
+	app.cur = 0
+	app.command("o mesh")
+	if app.cur != 2 {
+		t.Fatalf("o mesh focused slot %d, want 2", app.cur+1)
+	}
+	if len(app.slots[app.cur].lines) == 0 || app.slots[app.cur].lines[0].msg == nil ||
+		app.slots[app.cur].lines[0].msg.Message != "hi" {
+		t.Fatalf("buffered manual channel message lost: %q", app.slots[app.cur].texts())
+	}
+	app.cur = 0
+	app.command("o 01")
+	if app.cur != 3 {
+		t.Fatalf("o 01 focused slot %d, want 3", app.cur+1)
+	}
+	if len(app.slots[app.cur].lines) == 0 || app.slots[app.cur].lines[0].msg == nil ||
+		app.slots[app.cur].lines[0].msg.Message != "yo" {
+		t.Fatalf("buffered manual DM message lost: %q", app.slots[app.cur].texts())
+	}
+}
+
+// TestFullSlotsKeepTrafficInSource: when all keyboard slots are occupied,
+// traffic still lands in the channel source and can be shown after a slot is
+// freed; conversation storage is not limited by slot capacity.
+func TestFullSlotsKeepTrafficInSource(t *testing.T) {
+	app := listTestApp()
+	for i := 1; i < len(app.slots); i++ {
+		app.slots[i].target = &target{kind: dmKind, name: "dummy", prefix: [6]byte{byte(i)}}
+	}
+	app.channelMessage(0, 1000, 2, "bob: stored")
+	src := app.findSource(channelSourceKey(0))
+	if src == nil || len(src.lines) != 1 || src.lines[0].msg == nil || src.lines[0].msg.Message != "stored" {
+		t.Fatalf("channel message was not kept in source: %+v", src)
+	}
+	app.slots[1] = newSlot()
+	app.cur = 0
+	app.openChannel(0)
+	if app.cur != 1 {
+		t.Fatalf("openChannel focused %d, want 1", app.cur)
+	}
+	if len(app.slots[1].lines) != 1 {
+		t.Fatalf("buffered line missing after open: %q", app.slots[1].texts())
 	}
 }

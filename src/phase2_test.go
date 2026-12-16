@@ -55,8 +55,7 @@ func TestSendUnresolvedScopeFails(t *testing.T) {
 }
 
 // TestEchoSurvivesClosedSlot: if the slot is closed while the send is in
-// flight, the echo is kept in a hidden slot (history preserved, no surprise
-// window) instead of landing in an emptied slot.
+// flight, the echo is kept in the source without reserving a visible slot.
 func TestEchoSurvivesClosedSlot(t *testing.T) {
 	app, _ := scopeTestApp(t)
 	app.slots[1].target = &target{kind: channelKind, name: "KVLT", chIdx: 1}
@@ -65,24 +64,25 @@ func TestEchoSurvivesClosedSlot(t *testing.T) {
 	app.closeSlot(1) // user closes the slot before the echo is posted
 	runUpdates(t, app)
 
-	if app.slots[1].target == nil {
+	if i := findSlot(app, "channel", 1); i >= 0 {
+		t.Fatalf("echo popped up in visible slot %d", i)
+	}
+	src := app.findSource(channelSourceKey(1))
+	if src == nil {
 		t.Fatal("echo was lost with the closed slot")
 	}
-	s := app.slots[1]
-	if s.target.kind != channelKind || s.target.chIdx != 1 {
-		t.Fatalf("echo slot target = %+v", s.target)
+	if src.target.kind != channelKind || src.target.chIdx != 1 {
+		t.Fatalf("echo source target = %+v", src.target)
 	}
-	if !s.hidden {
-		t.Fatal("re-opened echo slot must not pop up visibly")
-	}
-	if len(s.lines) == 0 || !strings.Contains(s.lines[len(s.lines)-1].text, "hi") {
-		t.Fatalf("echo missing: %q", s.texts())
+	if len(src.lines) == 0 || !strings.Contains(src.lines[len(src.lines)-1].text, "hi") {
+		t.Fatalf("echo missing: %q", src.texts())
 	}
 }
 
-// TestCloseSlotClearsPerMessageState: closing a channel slot drops references
-// to its lines and observers, and does not steal focus when another slot is active.
-func TestCloseSlotClearsPerMessageState(t *testing.T) {
+// TestCloseSlotRetainsSourceState: closing a channel slot unbinds the slot but
+// keeps the conversation and its per-message metadata available in the source,
+// without stealing focus when another slot is active.
+func TestCloseSlotRetainsSourceState(t *testing.T) {
 	app := testApp()
 	app.channels = []chanInfo{{Idx: 1, Name: "KVLT"}}
 	app.slots[1].target = &target{kind: channelKind, name: "KVLT", chIdx: 1}
@@ -104,17 +104,12 @@ func TestCloseSlotClearsPerMessageState(t *testing.T) {
 	if app.slots[1].target != nil {
 		t.Fatal("closed slot still has a target")
 	}
-	if _, ok := app.chanMeta[key]; ok {
-		t.Error("chanMeta still references closed slot")
+	src := app.findSource(channelSourceKey(1))
+	if src == nil || len(src.lines) != 1 || src.lines[0] != l {
+		t.Fatal("closed slot source/lines were lost")
 	}
-	if _, ok := app.sentChan[key]; ok {
-		t.Error("sentChan still references closed slot")
-	}
-	if _, ok := app.pendingAck[7]; ok {
-		t.Error("pendingAck still references closed slot")
-	}
-	if _, ok := app.observers[key]; ok {
-		t.Error("observers still references closed slot")
+	if app.chanMeta[key] == nil || app.sentChan[key] != l || app.pendingAck[7] != l || app.observers[key] == nil {
+		t.Fatal("closed slot metadata was dropped while its source still exists")
 	}
 }
 

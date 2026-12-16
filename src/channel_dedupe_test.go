@@ -17,7 +17,7 @@ func TestChannelDeliveryMergesRestored(t *testing.T) {
 		text: "21:19:47 <YKN> hello",
 		msg: &message{Timestamp: 1000, Sender: "YKN", Message: "hello",
 			Scope: "#tartu", Obs: 6},
-		slot: 1,
+		owner: app.slots[1].source,
 	}}
 	app.cur = 1
 
@@ -43,7 +43,7 @@ func TestChannelDeliveryMergePreservesKnownMeta(t *testing.T) {
 		text: "t <YKN> hello",
 		msg: &message{Timestamp: 1000, Sender: "YKN", Message: "hello",
 			Hops: &storedHops},
-		slot: 1,
+		owner: app.slots[1].source,
 	}}
 	app.cur = 1
 	key := chanKey{ch: 0, ts: 1000, sender: "YKN", text: textKey("hello")}
@@ -72,9 +72,9 @@ func TestChannelDeliverySameSecondDifferentText(t *testing.T) {
 	app.channels = []chanInfo{{Idx: 0, Name: "YKNchan"}}
 	app.slots[1].target = &target{kind: "channel", name: "YKNchan", chIdx: 0}
 	app.slots[1].lines = []*line{{
-		text: "t <YKN> one",
-		msg:  &message{Timestamp: 2000, Sender: "YKN", Message: "one"},
-		slot: 1,
+		text:  "t <YKN> one",
+		msg:   &message{Timestamp: 2000, Sender: "YKN", Message: "one"},
+		owner: app.slots[1].source,
 	}}
 	app.cur = 1
 
@@ -90,9 +90,9 @@ func TestChannelDeliveryTruncatedText(t *testing.T) {
 	app.channels = []chanInfo{{Idx: 0, Name: "YKNchan"}}
 	app.slots[1].target = &target{kind: "channel", name: "YKNchan", chIdx: 0}
 	app.slots[1].lines = []*line{{
-		text: "t <YKN> Mammastesse on midagi tekkinud?",
-		msg:  &message{Timestamp: 3000, Sender: "YKN", Message: "Mammastesse on midagi tekkinud?"},
-		slot: 1,
+		text:  "t <YKN> Mammastesse on midagi tekkinud?",
+		msg:   &message{Timestamp: 3000, Sender: "YKN", Message: "Mammastesse on midagi tekkinud?"},
+		owner: app.slots[1].source,
 	}}
 	app.cur = 1
 

@@ -1,4 +1,4 @@
-// Persisted chat history: the message schema (JSON), per-slot caps, formatting
+// Persisted chat history: the message schema (JSON), per-source caps, formatting
 // of chat lines and atomic load/save in the XDG state directory.
 package main
 
@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// maxMessageHistory caps the persisted (and in-memory) messages per slot.
+// maxMessageHistory caps the persisted (and in-memory) messages per source.
 const maxMessageHistory = 1000
 
 // message is one chat line, also the persisted JSON record. Every field is
@@ -76,7 +76,7 @@ func chatLine(ts uint32, sender, text string) string {
 // messageText renders a stored message the way it appears on screen.
 func messageText(m *message) string { return chatLine(m.Timestamp, m.Sender, m.Message) }
 
-// readMessages loads a slot's message history. A missing or malformed file is
+// readMessages loads a source's message history. A missing or malformed file is
 // an empty history.
 func readMessages(path string) []*message {
 	b, err := os.ReadFile(path)
@@ -90,7 +90,7 @@ func readMessages(path string) []*message {
 	return out
 }
 
-// writeMessages replaces a slot's message history atomically.
+// writeMessages replaces a source's message history atomically.
 func writeMessages(path string, msgs []*message) error {
 	b, err := json.Marshal(msgs)
 	if err != nil {
@@ -103,36 +103,57 @@ func writeMessages(path string, msgs []*message) error {
 // "HH:MM:SS name message" layout: request echoes/replies and local errors go
 // through the normal message history like chat output.
 func (a *App) addSlotMessage(i int, sender, text string, own bool) *line {
+	if i < 0 || i >= len(a.slots) {
+		return nil
+	}
+	return a.addSlotMessageSrc(a.slots[i].source, sender, text, own)
+}
+
+func (a *App) addSlotMessageSrc(src *source, sender, text string, own bool) *line {
 	m := &message{
 		Timestamp: uint32(time.Now().Unix()),
 		Sender:    sender,
 		Message:   text,
 		Own:       own,
 	}
-	return a.addMsg(i, m)
+	return a.addMsgSrc(src, m)
 }
 
 // addMsg appends a chat line to a slot and persists the slot's messages.
 func (a *App) addMsg(i int, m *message) *line {
-	l := a.addLine(i, messageText(m))
+	if i < 0 || i >= len(a.slots) {
+		return nil
+	}
+	return a.addMsgSrc(a.slots[i].source, m)
+}
+
+// addMsgSrc appends a chat line to a source and persists its messages.
+func (a *App) addMsgSrc(src *source, m *message) *line {
+	if src == nil {
+		return nil
+	}
+	l := a.addLineSrc(src, messageText(m))
 	if l == nil {
 		return nil
 	}
 	oldRows := a.lineRows(l)
 	l.msg = m
-	if t := a.slots[i].target; t != nil && t.kind == channelKind {
+	if t := src.target; t != nil && t.kind == channelKind {
 		l.chanLine = true
 	}
-	a.adjustScrolledLine(i, l, oldRows)
-	a.trimSlotMessages(i)
-	a.saveSlotMessages(i)
+	a.adjustScrolledLineFor(src, l, oldRows)
+	a.trimSourceMessages(src)
+	a.saveSourceMessages(src)
 	return l
 }
 
 // trimSlotMessages drops the oldest chat lines beyond the cap, including lines
 // hidden by ctrl+l.
 func (a *App) trimSlotMessages(i int) {
-	s := a.slots[i]
+	a.trimSourceMessages(a.slots[i].source)
+}
+
+func (a *App) trimSourceMessages(s *source) {
 	n := 0
 	for _, l := range s.cleared {
 		if l.msg != nil {
@@ -201,11 +222,10 @@ func (a *App) forgetLine(l *line) {
 // appended at the end, keeping other messages in order. For channels the old
 // packet key is remembered as discarded so late copies/observers cannot bring
 // it back.
-func (a *App) dropPriorSend(i int, text string, t target, newKey chanKey) {
-	if i < 0 || i >= len(a.slots) {
+func (a *App) dropPriorSend(s *source, text string, t target, newKey chanKey) {
+	if s == nil {
 		return
 	}
-	s := a.slots[i]
 	for k := len(s.lines) - 1; k >= 0; k-- {
 		l := s.lines[k]
 		if l.msg == nil || !l.msg.Own || l.msg.Message != text {
@@ -228,16 +248,19 @@ func (a *App) dropPriorSend(i int, text string, t target, newKey chanKey) {
 		a.forgetLine(l)
 		s.lines = append(s.lines[:k], s.lines[k+1:]...)
 		a.dirty = true
-		a.saveSlotMessages(i)
+		a.saveSourceMessages(s)
 		return
 	}
 }
 
-// saveSlotMessages rewrites the slot's message file from the slot's persisted
+// saveSlotMessages rewrites the source's message file from its persisted
 // lines: lines hidden by ctrl+l first, then the visible lines.
 func (a *App) saveSlotMessages(i int) {
-	s := a.slots[i]
-	if a.dirs.state == "" || a.devKey == "" || s.histSource == "" {
+	a.saveSourceMessages(a.slots[i].source)
+}
+
+func (a *App) saveSourceMessages(s *source) {
+	if s == nil || a.dirs.state == "" || a.devKey == "" || s.histSource == "" {
 		return
 	}
 	msgs := make([]*message, 0)
@@ -254,10 +277,13 @@ func (a *App) saveSlotMessages(i int) {
 	a.noteStateErr(writeMessages(a.dirs.stateFile(a.devKey, "messages", s.histSource), msgs))
 }
 
-// loadSlotMessages restores the slot's persisted chat lines.
+// loadSlotMessages restores the source's persisted chat lines.
 func (a *App) loadSlotMessages(i int) {
-	s := a.slots[i]
-	if a.dirs.state == "" || a.devKey == "" || s.histSource == "" {
+	a.loadSourceMessages(a.slots[i].source)
+}
+
+func (a *App) loadSourceMessages(s *source) {
+	if s == nil || a.dirs.state == "" || a.devKey == "" || s.histSource == "" {
 		return
 	}
 	msgs := readMessages(a.dirs.stateFile(a.devKey, "messages", s.histSource))
@@ -267,6 +293,6 @@ func (a *App) loadSlotMessages(i int) {
 	}
 	channel := s.target != nil && s.target.kind == channelKind
 	for _, m := range msgs {
-		s.lines = append(s.lines, &line{text: messageText(m), msg: m, slot: i, chanLine: channel})
+		s.lines = append(s.lines, &line{text: messageText(m), msg: m, owner: s, chanLine: channel})
 	}
 }

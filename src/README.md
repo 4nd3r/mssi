@@ -9,7 +9,7 @@ MeshCore MQTT observer broker. It is an irssi-like window client:
 | feature | behaviour |
 |---|---|
 | control slot | one slot for commanding the companion, plus 36 data slots selected with `alt`+key |
-| slots | channel and DM slots open on demand or when traffic arrives |
+| slots | channel and DM slots bind on demand or when non-manual traffic arrives |
 | styling | colourless and terminal-native, bold/dim only |
 
 ## Build and run
@@ -241,7 +241,7 @@ entries are known-only labels for regions whose traffic occasionally arrives.
 |---|---|---|
 | `device` | string | default target when no argument is given. The argument wins. Any serial path works, including stable `/dev/serial/by-id/…` paths across replugging |
 | `open` | list of queries | slots opened and pinned at startup, in list order. A slot opens only for a unique match |
-| `manual` | list of queries | sources that never open a slot on their own, with no window and no activity. Messages and history are still collected. Open explicitly with `o`, silence with `ctrl+d` |
+| `manual` | list of queries | sources that never open a slot on their own, with no window and no activity. Messages and history are still collected, and no slot key is reserved. Open explicitly with `o`, silence with `ctrl+d` |
 | `mqtt` | broker address | observer broker `host[:port]`, default port 1883, anonymous. A non-empty `MSSI_MQTT` environment variable always overrides this value |
 | `debug` | bool or string | include `DEBUG` lines in the control-slot log, default off. `true`/`1` enables all modules. A string such as `"mesh"` or `"mesh,mqtt"` limits DEBUG to those modules. Non-empty `MSSI_DEBUG` always overrides this with the same syntax: `0`/`false`/`no`/`off` disables, `1`/`true`/`yes`/`on` enables all, any other value is a module list |
 | `scopes` | object | scope key first, then the channels using it by default. See the scope forms below |
@@ -293,8 +293,8 @@ stable sorted key order. Optional fields are omitted when zero/false/nil.
 | state item | behaviour |
 |---|---|
 | prompt draft | kept per slot. Switching away and back restores draft and cursor. Submitting consumes it |
-| prompt history | 100 entries per slot, persisted separately from message history |
-| message history | 1000 messages per slot, stored as JSON and restored when the slot is opened |
+| prompt history | 100 entries per channel, contact or control slot, persisted separately from message history |
+| message history | 1000 messages per channel/contact conversation, stored as JSON and restored when opened |
 | transcript persistence | every data-slot line: chat, CLI, request inputs (`!login`, `!status`, ...), request replies and local send errors |
 | request arguments | persisted as typed, so login passwords appear in message and prompt history |
 | control slot | logs and notices are not persisted |
@@ -308,9 +308,9 @@ stable sorted key order. Optional fields are omitted when zero/false/nil.
 
 `` ` `` is the control slot. `alt`+key selects a data slot. Letters display
 uppercase but `alt+q` and `alt+Q` are the same slot. Alt-modified keys are for
-slot selection only. Ctrl keys are the other controls. Empty and hidden
-(`manual`) slots are skipped by slot selection and by
-`Ctrl+Tab`/`Ctrl+Shift+Tab`.
+slot selection only. Ctrl keys are the other controls. Empty slots are skipped
+by slot selection and by `Ctrl+Tab`/`Ctrl+Shift+Tab`. Sources in `manual` are
+not bound to a slot at all until opened explicitly, so they use no slot key.
 
 The bottom line is the prompt, followed by the input you are typing. A data
 slot's prompt is:

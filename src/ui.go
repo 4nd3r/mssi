@@ -193,7 +193,7 @@ func (a *App) switchSlot(i int) {
 	if i < 0 || i >= len(a.slots) {
 		return
 	}
-	if i != 0 && (a.slots[i].target == nil || a.slots[i].hidden) {
+	if i != 0 && a.slots[i].target == nil {
 		return
 	}
 	a.savePrompt()
@@ -264,7 +264,7 @@ func (a *App) stepSlot(d int) {
 	n := len(a.slots)
 	for step := 1; step <= n; step++ {
 		i := ((a.cur+d*step)%n + n) % n
-		if a.slots[i].target != nil && !a.slots[i].hidden {
+		if a.slots[i].target != nil {
 			a.switchSlot(i)
 			return
 		}

@@ -17,13 +17,8 @@ func (a *App) defaultChannelScope(chIdx int) string {
 // effectiveChannelScope is the scope a channel currently sends with. An
 // explicit session override wins, including an override to unscoped ("").
 func (a *App) effectiveChannelScope(chIdx int) string {
-	for i := 1; i < len(a.slots); i++ {
-		if t := a.slots[i].target; t != nil && t.kind == channelKind && t.chIdx == chIdx {
-			if a.slots[i].scopeSet {
-				return a.slots[i].scope
-			}
-			break
-		}
+	if src := a.findSource(channelSourceKey(chIdx)); src != nil && src.scopeSet {
+		return src.scope
 	}
 	return a.defaultChannelScope(chIdx)
 }

@@ -84,7 +84,7 @@ func (a *App) markAck(l *line, code uint32) {
 	}
 	a.pendingAck[code] = l
 	if changed {
-		a.saveSlotMessages(l.slot)
+		a.saveSourceMessages(l.owner)
 	}
 }
 
@@ -94,7 +94,7 @@ func (a *App) ackConfirmed(code uint32) {
 		a.logDebug("ack", "ack=%08x result=matched", code)
 		if l.msg != nil && !l.msg.Acked {
 			l.msg.Acked = true
-			a.saveSlotMessages(l.slot)
+			a.saveSourceMessages(l.owner)
 			a.dirty = true
 		}
 		return
@@ -143,7 +143,7 @@ func (a *App) ackRx(pkt *meshcore.Packet) {
 		a.logDebug("ack", "ack=%08x result=matched", code)
 		if l.msg != nil && !l.msg.Acked {
 			l.msg.Acked = true
-			a.saveSlotMessages(l.slot)
+			a.saveSourceMessages(l.owner)
 			a.dirty = true
 		}
 		return
@@ -213,7 +213,7 @@ func (a *App) groupDecoded(chIdx int, m *meshcore.GroupTextPayload, pkt *meshcor
 	if l := a.sentChan[key]; l != nil {
 		if l.msg != nil {
 			l.msg.Reps++
-			a.saveSlotMessages(l.slot)
+			a.saveSourceMessages(l.owner)
 			a.dirty = true
 			a.logDebug("rx", "copy channel=%s sender=%q ts=%d repeats=%d text=%q",
 				a.channelRef(chIdx), nick, m.Timestamp, l.msg.Reps, shortText(body))
@@ -252,11 +252,11 @@ func (a *App) applyChanRec(rec *chanRec) {
 		changed = l.msg.addHop(rec.hops) || changed
 	}
 	if changed {
-		a.saveSlotMessages(l.slot)
+		a.saveSourceMessages(l.owner)
 		a.dirty = true
 		channel := "?"
-		if t := a.slots[l.slot].target; t != nil && t.kind == channelKind {
-			channel = a.channelRef(t.chIdx)
+		if l.owner != nil && l.owner.target != nil && l.owner.target.kind == channelKind {
+			channel = a.channelRef(l.owner.target.chIdx)
 		}
 		a.logDebug("mesh", "meta channel=%s sender=%q ts=%d scope=%q hops=%s text=%q",
 			channel, l.msg.Sender, l.msg.Timestamp, rec.scope,
