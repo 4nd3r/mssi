@@ -29,7 +29,7 @@ install: build
 	install -m 0755 $(BIN) /usr/local/bin/$(BIN)
 
 smoke: build
-	python3 $(SRC)/smoke.py
+	go -C $(SRC) test -tags smoke -run TestSmoke -v .
 
 clean:
 	rm -f $(BIN)

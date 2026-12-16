@@ -19,7 +19,7 @@ MeshCore MQTT observer broker. It is an irssi-like window client:
 | `make` | build `./mssi` |
 | `make test` | unit and integration tests |
 | `make race` | tests with the race detector |
-| `make smoke` | pty test against a fake companion, no radio needed |
+| `make smoke` | Go pty smoke test against a fake companion, no radio needed |
 | `make install` | install to `/usr/local/bin/mssi` |
 
 | invocation | target |
@@ -446,9 +446,10 @@ Unit tests use `tcell`'s SimulationScreen for rendering and `net.Pipe` fakes for
 the protocol. They cover the startup sequence, transport classification,
 scopes, listing/opening, message dedupe/persistence, MQTT parsing and the paho
 callback path. `-race` is part of the workflow. The pty smoke test
-(`smoke.py` — see `make smoke`) drives the real binary against a fake
-companion: startup logs, sends, scope set/send/clear, queued messages, DM ACK,
-listings, manual/pinned slots, CLI passthrough, history. The MQTT integration
+(`smoke_test.go`, built with the `smoke` tag — see `make smoke`) drives the
+real binary against a fake companion: startup logs, sends, scope set/send/clear,
+queued messages, DM ACK, listings, manual/pinned slots, CLI passthrough,
+history. The MQTT integration
 test replays a captured observer stream from a local fake broker through the
 real paho connection path, so it also stays offline. Tests never touch the real
 XDG directories.
