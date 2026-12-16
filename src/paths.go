@@ -64,9 +64,9 @@ func (d dirs) stateFile(deviceKey, kind, source string) string {
 	return filepath.Join(d.state, hex.EncodeToString(sum[:]))
 }
 
-// ensure creates the configuration and state directories. State holds prompt
-// and message history, and runtime holds PID/lock files, so both are private
-// to the user.
+// ensure creates the configuration, state and runtime directories. State holds
+// prompt and message history, and runtime holds PID/lock files, so both are
+// private to the user.
 func (d dirs) ensure() error {
 	if err := os.MkdirAll(d.config, 0o755); err != nil {
 		return err

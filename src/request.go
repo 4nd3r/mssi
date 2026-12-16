@@ -57,10 +57,10 @@ func findRequestVerb(token string) (requestVerb, bool) {
 
 // runRequest dispatches one line typed in request mode ("!") of a data slot.
 // Requests are protocol operations against the slot's contact: login, status,
-// ... They are asynchronous: the reply arrives as a companion push that
-// runRequest pushes to the contact's slot (or control) via the handlers.
-// The slot transcript echoes the canonical request name ("!login"), not the
-// typed letter.
+// ... They are asynchronous: the reply arrives as a companion push that the
+// handlers route to the contact's slot (opening it on a late reply unless the
+// contact is manual). The slot transcript echoes the canonical request name
+// ("!login"), not the typed letter.
 func (a *App) runRequest(i int, text string) {
 	fields := strings.SplitN(strings.TrimSpace(text), " ", 2)
 	arg := ""
@@ -115,8 +115,6 @@ func (a *App) runRequest(i int, text string) {
 		a.doDiscover(a.slots[i])
 	case "p":
 		a.doPath(a.slots[i], arg)
-	default:
-		a.addSlotMessage(i, a.peerName(i), "TODO", false)
 	}
 }
 
@@ -653,7 +651,7 @@ func (a *App) doDiscover(s *slot) {
 
 // loginSucceeded notes a LOGIN_SUCCESS push in the contact's slot as "login OK".
 // loginFailed notes the failure.
-func (a *App) loginSucceeded(prefix [6]byte, perms byte, legacy bool) {
+func (a *App) loginSucceeded(prefix [6]byte) {
 	a.requestResult(prefix, "login OK")
 }
 

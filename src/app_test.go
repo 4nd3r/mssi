@@ -466,7 +466,7 @@ func TestControlActivity(t *testing.T) {
 	if app.slots[0].activity {
 		t.Fatal("focusing the control slot clears its activity")
 	}
-	app.note("while focused")
+	app.control("while focused")
 	if app.slots[0].activity {
 		t.Fatal("writing while focused must not flag activity")
 	}
@@ -855,7 +855,7 @@ func TestCommandEcho(t *testing.T) {
 		}
 	}
 
-	app.note("async")
+	app.control("async")
 	if got := app.slots[0].texts(); got[len(got)-1] != "async" {
 		t.Fatalf("note not appended: %q", got)
 	}

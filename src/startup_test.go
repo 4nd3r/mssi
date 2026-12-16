@@ -81,8 +81,8 @@ func fakeStartupCompanion(t *testing.T, dev net.Conn, rejectClock bool) chan uin
 	return sets
 }
 
-// TestInitStartup covers the read-only startup sequence and the config
-// open/manual setup through a fake companion.
+// TestInitStartup covers the device startup sequence (including clock sync)
+// and the config open/manual setup through a fake companion.
 func TestInitStartup(t *testing.T) {
 	host, dev := net.Pipe()
 	t.Cleanup(func() { host.Close(); dev.Close() })

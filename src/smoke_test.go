@@ -453,7 +453,7 @@ func smokeMD5(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func smokeEnv(cfg, data string) []string {
+func smokeEnv(cfg, data, runtime string) []string {
 	var out []string
 	for _, e := range os.Environ() {
 		key := e
@@ -461,7 +461,7 @@ func smokeEnv(cfg, data string) []string {
 			key = e[:i]
 		}
 		switch key {
-		case "TERM", "LANG", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "MSSI_MQTT", "MSSI_DEBUG":
+		case "TERM", "LANG", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR", "MSSI_MQTT", "MSSI_DEBUG":
 			continue
 		}
 		out = append(out, e)
@@ -471,6 +471,7 @@ func smokeEnv(cfg, data string) []string {
 		"LANG=C.UTF-8",
 		"XDG_CONFIG_HOME="+cfg,
 		"XDG_STATE_HOME="+data,
+		"XDG_RUNTIME_DIR="+runtime,
 	)
 }
 
@@ -494,6 +495,7 @@ func TestSmoke(t *testing.T) {
 	tmp := t.TempDir()
 	cfg := filepath.Join(tmp, "config")
 	data := filepath.Join(tmp, "state")
+	runtime := filepath.Join(tmp, "runtime")
 	if err := os.MkdirAll(filepath.Join(cfg, "mssi"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -508,7 +510,7 @@ func TestSmoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(bin)
-	cmd.Env = smokeEnv(cfg, data)
+	cmd.Env = smokeEnv(cfg, data, runtime)
 	cmd.Stdin = slave
 	cmd.Stdout = slave
 	cmd.Stderr = slave
@@ -573,9 +575,9 @@ func TestSmoke(t *testing.T) {
 	pump(3200 * time.Millisecond)
 	send([]byte("\x1b2"), 500*time.Millisecond)
 	readPub := snap()
-	send([]byte("\x1b[Z"), 500*time.Millisecond)
+	send([]byte("\x1b[9;6u"), 500*time.Millisecond)
 	left := snap()
-	send([]byte("\t"), 500*time.Millisecond)
+	send([]byte("\x1b[9;5u"), 500*time.Millisecond)
 	send([]byte("\x1b[A"), 300*time.Millisecond)
 	hist := snap()
 	send([]byte("\x04"), 300*time.Millisecond)
@@ -586,16 +588,14 @@ func TestSmoke(t *testing.T) {
 	send([]byte("l\r"), 400*time.Millisecond)
 	lall := snap()
 	send([]byte("o 02\r"), 400*time.Millisecond)
-	send([]byte("\x1b3"), 500*time.Millisecond)
 	send([]byte("hey bob\r"), 700*time.Millisecond)
 	bob := snap()
-	send([]byte("\x1b[13;5u"), 300*time.Millisecond)
+	send([]byte("\x1b[101;5u"), 300*time.Millisecond)
 	mode := snap()
-	send([]byte("\x1b[13;5u"), 300*time.Millisecond)
+	send([]byte("\x1b[101;5u"), 300*time.Millisecond)
 	reqmode := snap()
 	send([]byte("\x1b`"), 400*time.Millisecond)
 	send([]byte("o 09\r"), 500*time.Millisecond)
-	send([]byte("\x1b4"), 500*time.Millisecond)
 	send([]byte("l\r"), 800*time.Millisecond)
 	login := snap()
 	send([]byte("s\r"), 400*time.Millisecond)
@@ -607,10 +607,10 @@ func TestSmoke(t *testing.T) {
 	slots := snap()
 	send([]byte("zzz\r"), 600*time.Millisecond)
 	strict := snap()
-	send([]byte("\x1b[13;5u"), 300*time.Millisecond)
+	send([]byte("\x1b[101;5u"), 300*time.Millisecond)
 	send([]byte("i\r"), 600*time.Millisecond)
 	ctlmode := snap()
-	send([]byte("\x1b[13;5u"), 300*time.Millisecond)
+	send([]byte("\x1b[101;5u"), 300*time.Millisecond)
 	send([]byte("\x11"), 400*time.Millisecond)
 
 	waitCh := make(chan error, 1)
@@ -745,7 +745,9 @@ func TestSmoke(t *testing.T) {
 
 	cfgInfo, cfgErr := os.Stat(filepath.Join(cfg, "mssi"))
 	dataInfo, dataErr := os.Stat(filepath.Join(data, "mssi"))
-	cfgOk := cfgErr == nil && cfgInfo.IsDir() && dataErr == nil && dataInfo.IsDir()
+	runInfo, runErr := os.Stat(filepath.Join(runtime, "mssi"))
+	cfgOk := cfgErr == nil && cfgInfo.IsDir() && dataErr == nil && dataInfo.IsDir() &&
+		runErr == nil && runInfo.IsDir()
 	if cfgOk {
 		t.Log("PASS XDG directories created")
 	} else {

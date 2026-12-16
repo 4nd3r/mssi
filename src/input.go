@@ -31,7 +31,7 @@ func (a *App) inputLimitFor(i int) int {
 	}
 	switch t.kind {
 	case channelKind:
-		n := 160 - 5 - (len(a.self) + 2) // 153 - len(name): keeps the RX log alive
+		n := maxTextLen - 5 - (len(a.self) + 2) // 153 - len(name): keeps the RX log alive
 		if n < 0 {
 			return 0
 		}

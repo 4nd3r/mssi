@@ -515,7 +515,7 @@ func (a *App) handlePush(r companion.Response) {
 		a.rxLog(r)
 	case companion.PushLoginSuccess:
 		if c, ok := r.Data.(companion.PushLoginSuccessResponse); ok {
-			a.loginSucceeded(c.PubKeyPrefix, c.Permissions, !c.HasServerInfo)
+			a.loginSucceeded(c.PubKeyPrefix)
 		}
 	case companion.PushLoginFail:
 		if c, ok := r.Data.(companion.PushLoginFailResponse); ok {

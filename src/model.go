@@ -335,14 +335,6 @@ func activityKey(i int) string {
 	return slotKey(i)
 }
 
-// note prints straight into the control slot without a separator (used for
-// traffic that is not command output).
-func (a *App) note(text string) {
-	a.appendLineTo(a.slots[0].source, text)
-	a.markControl()
-	a.dirty = true
-}
-
 // appendLineTo adds a line to a source. If the source is bound to a scrolled
 // slot, its offset is advanced by the line's wrapped height so the visible
 // text stays anchored instead of jumping when new messages arrive.
