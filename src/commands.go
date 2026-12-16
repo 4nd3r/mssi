@@ -321,7 +321,7 @@ func (a *App) printList(es []listEntry) {
 		l.idEnd = idEnd
 		l.listMeta = strings.Join(tail, " ")
 		l.listBright = bright
-		a.adjustScrolledLine(0, l, oldRows)
+		a.adjustScrolledLineFor(a.slots[0].source, l, oldRows)
 	}
 }
 

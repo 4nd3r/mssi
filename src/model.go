@@ -361,12 +361,8 @@ func (a *App) lineRows(l *line) int {
 	return len(wrapLine(l, w))
 }
 
-// adjustScrolledLine adds the height difference when fields set after append
-// (message meta, listing tail) change a line's wrapped height.
-func (a *App) adjustScrolledLine(i int, l *line, oldRows int) {
-	a.adjustScrolledLineFor(a.slots[i].source, l, oldRows)
-}
-
+// adjustScrolledLineFor adds the height difference when fields set after
+// append (message meta, listing tail) change a line's wrapped height.
 func (a *App) adjustScrolledLineFor(src *source, l *line, oldRows int) {
 	i, s := a.slotForSource(src)
 	if i < 0 || s.off <= 0 || a.scr == nil {
@@ -376,13 +372,6 @@ func (a *App) adjustScrolledLineFor(src *source, l *line, oldRows int) {
 	if s.off < 0 {
 		s.off = 0
 	}
-}
-
-func (a *App) addLine(i int, text string) *line {
-	if i < 0 || i >= len(a.slots) {
-		return nil
-	}
-	return a.addLineSrc(a.slots[i].source, text)
 }
 
 // addLineSrc adds a line to a source and flags activity on its bound slot.

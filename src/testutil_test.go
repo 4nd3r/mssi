@@ -41,3 +41,24 @@ func mustConfig(t *testing.T, path string) *scopeConfig {
 	}
 	return cfg
 }
+
+// addLine appends a non-chat line to slot i for tests.
+func (a *App) addLine(i int, text string) *line {
+	if i < 0 || i >= len(a.slots) {
+		return nil
+	}
+	return a.addLineSrc(a.slots[i].source, text)
+}
+
+// setSendScope is the single-step scope helper (plan + apply) used by tests.
+// The send path uses the plan directly.
+func (a *App) setSendScope(chIdx int) (bool, error) {
+	plan := a.planSendScope(chIdx)
+	if !plan.set {
+		return false, nil
+	}
+	if err := a.applySendScope(plan); err != nil {
+		return false, err
+	}
+	return true, nil
+}

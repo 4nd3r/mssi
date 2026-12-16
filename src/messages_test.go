@@ -29,7 +29,7 @@ func stateApp(t *testing.T) (*App, string) {
 	app.channels = []chanInfo{{Idx: 0, Name: "Public", PSK: psk}}
 	app.slots[1].target = &target{kind: "channel", name: "Public", chIdx: 0}
 	src := hex.EncodeToString(psk)
-	app.loadSlotState(1, src)
+	app.loadSourceState(app.slots[1].source, src)
 	return app, src
 }
 
@@ -41,7 +41,7 @@ func reloadState(t *testing.T, app *App, src string) *App {
 	next.devKey = app.devKey
 	next.channels = app.channels
 	next.slots[1].target = app.slots[1].target
-	next.loadSlotState(1, src)
+	next.loadSourceState(next.slots[1].source, src)
 	return next
 }
 
@@ -256,7 +256,7 @@ func TestMessageHistoryEmptyWriteClearsStaleFile(t *testing.T) {
 	}
 
 	app.slots[1].lines = nil
-	app.saveSlotMessages(1)
+	app.saveSourceMessages(app.slots[1].source)
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -600,7 +600,7 @@ func TestRequestLinesPersist(t *testing.T) {
 	app.slots[1].mode = modeRequest
 	app.slots[1].lines = nil
 	src := hex.EncodeToString(key[:])
-	app.loadSlotState(1, src)
+	app.loadSourceState(app.slots[1].source, src)
 	app.cur = 1
 
 	app.input = []rune("zz") // unknown request: canonical echo line only

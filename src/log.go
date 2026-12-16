@@ -26,17 +26,12 @@ func (a *App) debugEnabled(module string) bool {
 	return a.debug || a.debugMods[module]
 }
 
-// logLine appends one log line to slot i (0 = control slot).
-func (a *App) logLineFor(i int, level logLevel, module, message string) *line {
+// logLine appends one log line to the control slot.
+func (a *App) logLine(level logLevel, module, message string) *line {
 	if level == levelDebug && !a.debugEnabled(module) {
 		return nil
 	}
-	var l *line
-	if i == 0 {
-		l = a.control(string(level) + " " + module + " " + message)
-	} else {
-		l = a.addLine(i, string(level)+" "+module+" "+message)
-	}
+	l := a.control(string(level) + " " + module + " " + message)
 	l.logLine = true
 	l.levelEnd = len(level)
 	l.moduleEnd = len(level) + 1 + len(module)
@@ -45,10 +40,7 @@ func (a *App) logLineFor(i int, level logLevel, module, message string) *line {
 
 // logf writes a formatted log line to the control slot.
 func (a *App) logf(level logLevel, module, format string, args ...any) {
-	if level == levelDebug && !a.debugEnabled(module) {
-		return
-	}
-	a.logLineFor(0, level, module, fmt.Sprintf(format, args...))
+	a.logLine(level, module, fmt.Sprintf(format, args...))
 }
 
 func (a *App) logInfo(module, format string, args ...any) {

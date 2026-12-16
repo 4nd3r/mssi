@@ -147,12 +147,8 @@ func (a *App) addMsgSrc(src *source, m *message) *line {
 	return l
 }
 
-// trimSlotMessages drops the oldest chat lines beyond the cap, including lines
-// hidden by ctrl+l.
-func (a *App) trimSlotMessages(i int) {
-	a.trimSourceMessages(a.slots[i].source)
-}
-
+// trimSourceMessages drops the oldest chat lines beyond the cap, including
+// lines hidden by ctrl+l.
 func (a *App) trimSourceMessages(s *source) {
 	n := 0
 	for _, l := range s.cleared {
@@ -253,12 +249,8 @@ func (a *App) dropPriorSend(s *source, text string, t target, newKey chanKey) {
 	}
 }
 
-// saveSlotMessages rewrites the source's message file from its persisted
+// saveSourceMessages rewrites the source's message file from its persisted
 // lines: lines hidden by ctrl+l first, then the visible lines.
-func (a *App) saveSlotMessages(i int) {
-	a.saveSourceMessages(a.slots[i].source)
-}
-
 func (a *App) saveSourceMessages(s *source) {
 	if s == nil || a.dirs.state == "" || a.devKey == "" || s.histSource == "" {
 		return
@@ -277,11 +269,7 @@ func (a *App) saveSourceMessages(s *source) {
 	a.noteStateErr(writeMessages(a.dirs.stateFile(a.devKey, "messages", s.histSource), msgs))
 }
 
-// loadSlotMessages restores the source's persisted chat lines.
-func (a *App) loadSlotMessages(i int) {
-	a.loadSourceMessages(a.slots[i].source)
-}
-
+// loadSourceMessages restores the source's persisted chat lines.
 func (a *App) loadSourceMessages(s *source) {
 	if s == nil || a.dirs.state == "" || a.devKey == "" || s.histSource == "" {
 		return

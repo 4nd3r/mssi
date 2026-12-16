@@ -174,7 +174,7 @@ func (a *App) Init() error {
 	}
 	a.self = strings.TrimSpace(self.Name)
 	a.devKey = hex.EncodeToString(self.PublicKey[:])
-	a.loadHistory(a.slots[0], a.devKey)
+	a.loadHistorySource(a.slots[0].source, a.devKey)
 	a.logInfo("mesh", "companion %s %s", a.self, strings.ToUpper(a.devKey))
 
 	maxCh := 8
@@ -475,19 +475,6 @@ func (a *App) applySendScope(plan sendScopePlan) error {
 	}
 	_, err := a.link.Request(cmd.ToBytes(), 5*time.Second, companion.RespOk, companion.RespErr)
 	return err
-}
-
-// setSendScope is the old single-step helper (plan + apply). The send path uses
-// the plan directly; tests use this.
-func (a *App) setSendScope(chIdx int) (bool, error) {
-	plan := a.planSendScope(chIdx)
-	if !plan.set {
-		return false, nil
-	}
-	if err := a.applySendScope(plan); err != nil {
-		return false, err
-	}
-	return true, nil
 }
 
 // clearSendScope drops the temporary scope override, restoring the device
