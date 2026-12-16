@@ -24,6 +24,7 @@ func resolveTarget(args []string, cfg *scopeConfig) string {
 }
 
 func main() {
+	fmt.Fprintf(os.Stderr, "INFO %s\n", buildInfo())
 	d := newDirs()
 	if err := d.ensure(); err != nil {
 		fmt.Fprintf(os.Stderr, "mssi: %v\n", err)
@@ -67,6 +68,7 @@ func main() {
 	scr.EnableFocus() // focus loss clears the hover leaders
 
 	app := NewApp(scr, link, d, cfg)
+	app.logInfo("mssi", "built from %s on %s", buildCommit, buildDate)
 	app.logInfo("link", "connecting to %s", target)
 	app.render() // show "connecting" while Init waits for the device
 	app.logInfo("link", "connected")

@@ -1,6 +1,10 @@
 BIN := mssi
 SRC := src
 
+COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+DATE ?= $(shell date -u +%F)
+LDFLAGS := -X main.buildCommit=$(COMMIT) -X main.buildDate=$(DATE)
+
 # Pure Go builds: no C library dependency.
 CGO_ENABLED := 0
 export CGO_ENABLED
@@ -10,7 +14,7 @@ export CGO_ENABLED
 all: build
 
 build:
-	go -C $(SRC) build -o ../$(BIN) .
+	go -C $(SRC) build -ldflags "$(LDFLAGS)" -o ../$(BIN) .
 
 test:
 	go -C $(SRC) test ./...
