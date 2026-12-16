@@ -58,7 +58,7 @@ func TestSendUnresolvedScopeFails(t *testing.T) {
 // flight, the echo is kept in the source without reserving a visible slot.
 func TestEchoSurvivesClosedSlot(t *testing.T) {
 	app, _ := scopeTestApp(t)
-	app.slots[1].target = &target{kind: channelKind, name: "KVLT", chIdx: 1}
+	app.setSlotSource(1, &target{kind: channelKind, name: "KVLT", chIdx: 1})
 	app.send(1, "hi")
 
 	app.closeSlot(1) // user closes the slot before the echo is posted

@@ -62,3 +62,12 @@ func (a *App) setSendScope(chIdx int) (bool, error) {
 	}
 	return true, nil
 }
+
+// setSlotSource binds a test target to slot i through the source registry.
+func (a *App) setSlotSource(i int, t *target) *source {
+	src := &source{target: t}
+	a.slots[i].source = src
+	a.slots[i].mode = a.defaultModeForTarget(t)
+	a.rememberSource(src)
+	return src
+}
