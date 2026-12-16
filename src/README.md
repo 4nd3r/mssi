@@ -231,7 +231,7 @@ Configuration is one JSON file, `$XDG_CONFIG_HOME/mssi/config`
 {
     "device": "/dev/serial/by-id/usb-meshcore-rs_heltec-t114_F00B4R-if00",
     "mqtt":   "mqtt.example.com",
-    "open":   ["Public", "#estonia"],
+    "open":   ["Public", "#estonia", "#mssi"],
     "manual": ["#test", "#bot", "#telemetry", "#wardriving"],
     "scopes": {
         "":          ["Public"],
