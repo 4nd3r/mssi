@@ -48,6 +48,12 @@ func newDirs() dirs {
 
 func (d dirs) configFile() string { return filepath.Join(d.config, "config") }
 
+// runtimeFile names the PID/lock file of one device target after its md5.
+func (d dirs) runtimeFile(device string) string {
+	sum := md5.Sum([]byte(device))
+	return filepath.Join(d.runtime, hex.EncodeToString(sum[:]))
+}
+
 // stateFile names one state file after md5(device_pubkey + kind + source).
 // Kind is "prompt" or "messages"; source is the channel PSK or contact public
 // key in hex. Hashing keeps a directory listing from revealing who the user

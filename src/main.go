@@ -55,6 +55,12 @@ func main() {
 		os.Exit(2)
 	}
 
+	lock, err := d.acquireInstance(deviceKey(target), os.Getpid())
+	if err != nil {
+		fatal("instance", err)
+	}
+	defer lock.Close()
+
 	logStderr(levelInfo, "link", "connecting to %s", target)
 	rw, err := openTransport(target)
 	if err != nil {
