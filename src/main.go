@@ -23,18 +23,21 @@ func resolveTarget(args []string, cfg *scopeConfig) string {
 	return cfg.device
 }
 
+func fatal(module string, err error) {
+	logStderr(levelError, module, "%v", err)
+	os.Exit(1)
+}
+
 func main() {
-	fmt.Fprintf(os.Stderr, "INFO %s\n", buildInfo())
+	logStderr(levelInfo, "mssi", "%s", buildInfo())
 	d := newDirs()
 	if err := d.ensure(); err != nil {
-		fmt.Fprintf(os.Stderr, "mssi: %v\n", err)
-		os.Exit(1)
+		fatal("state", err)
 	}
 
 	cfg, err := loadScopeConfig(d.configFile())
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "mssi: %v\n", err)
-		os.Exit(1)
+		fatal("config", err)
 	}
 	target := resolveTarget(os.Args, cfg)
 	if target == "" {
@@ -46,36 +49,32 @@ func main() {
 		os.Exit(2)
 	}
 
-	fmt.Fprintf(os.Stderr, "mssi: connecting to %s\n", target)
+	logStderr(levelInfo, "link", "connecting to %s", target)
 	rw, err := openTransport(target)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "mssi: %v\n", err)
-		os.Exit(1)
+		fatal("link", err)
 	}
 	link := NewLink(rw)
 	go link.Run()
 
 	scr, err := tcell.NewScreen()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "mssi: %v\n", err)
-		os.Exit(1)
+		fatal("ui", err)
 	}
 	if err := scr.Init(); err != nil {
-		fmt.Fprintf(os.Stderr, "mssi: %v\n", err)
-		os.Exit(1)
+		fatal("ui", err)
 	}
 	scr.EnableMouse() // hover leaders and wheel slot switching; Shift selects text
 	scr.EnableFocus() // focus loss clears the hover leaders
 
 	app := NewApp(scr, link, d, cfg)
-	app.logInfo("mssi", "built from %s on %s", buildCommit, buildDate)
+	app.logInfo("mssi", "%s", buildInfo())
 	app.logInfo("link", "connecting to %s", target)
 	app.render() // show "connecting" while Init waits for the device
 	app.logInfo("link", "connected")
 	if err := app.Init(); err != nil {
 		scr.Fini()
-		fmt.Fprintf(os.Stderr, "mssi: %v\n", err)
-		os.Exit(1)
+		fatal("link", err)
 	}
 
 	app.StartMQTT()
@@ -85,7 +84,6 @@ func main() {
 	scr.Fini()
 	link.Close()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "mssi: %v\n", err)
-		os.Exit(1)
+		fatal("ui", err)
 	}
 }

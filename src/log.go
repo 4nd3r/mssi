@@ -1,11 +1,12 @@
 // Log lines for the control slot: "<LEVEL> <module> message", with the level
 // rendered bright, the module dim and the message in the default foreground.
-// DEBUG is gated by the config "debug" key. Logs never go to stderr while the
-// terminal UI owns the screen.
+// DEBUG is gated by the config "debug" key. The same line format is used on
+// stderr for startup messages before the terminal UI owns the screen.
 package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -26,12 +27,22 @@ func (a *App) debugEnabled(module string) bool {
 	return a.debug || a.debugMods[module]
 }
 
+// logText formats one log line as "<LEVEL> <module> message".
+func logText(level logLevel, module, message string) string {
+	return string(level) + " " + module + " " + message
+}
+
+// logStderr writes a startup log line to stderr.
+func logStderr(level logLevel, module, format string, args ...any) {
+	fmt.Fprintln(os.Stderr, logText(level, module, fmt.Sprintf(format, args...)))
+}
+
 // logLine appends one log line to the control slot.
 func (a *App) logLine(level logLevel, module, message string) *line {
 	if level == levelDebug && !a.debugEnabled(module) {
 		return nil
 	}
-	l := a.control(string(level) + " " + module + " " + message)
+	l := a.control(logText(level, module, message))
 	l.logLine = true
 	l.levelEnd = len(level)
 	l.moduleEnd = len(level) + 1 + len(module)
