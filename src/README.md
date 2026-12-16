@@ -25,6 +25,18 @@ MeshCore MQTT observer broker. It is an irssi-like window client:
 Builds and tests use `CGO_ENABLED=0` (pure Go, no C library dependency);
 `make race` enables cgo because the race detector requires it.
 
+## Releases
+
+Pushing an annotated `v*` tag runs the release workflow: it tests the tree,
+builds `mssi-linux-amd64` with its SHA-256 checksum, and publishes a GitHub
+Release. The tag subject becomes the release title and the tag body becomes
+the release notes:
+
+```sh
+git tag -a v0.1.0 -m "mssi v0.1.0" -m "- first public release"
+git push origin v0.1.0
+```
+
 | invocation | target |
 |---|---|
 | `mssi` | config `device` key |

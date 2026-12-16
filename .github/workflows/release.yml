@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+
+      - name: Validate annotated tag
+        run: |
+          if [ "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" != tag ]; then
+            echo "release tag $GITHUB_REF_NAME must be annotated" >&2
+            exit 1
+          fi
+
+      - name: Test
+        run: make fmt vet test smoke
+
+      - name: Build
+        run: |
+          GOOS=linux GOARCH=amd64 make build
+          mkdir -p dist
+          mv mssi dist/mssi-linux-amd64
+          (cd dist && sha256sum mssi-linux-amd64 > mssi-linux-amd64.sha256)
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title=$(git for-each-ref --format='%(contents:subject)' "refs/tags/$GITHUB_REF_NAME")
+          [ -n "$title" ] || title=$GITHUB_REF_NAME
+          notes=$(mktemp)
+          git for-each-ref --format='%(contents:body)' "refs/tags/$GITHUB_REF_NAME" > "$notes"
+          gh release create "$GITHUB_REF_NAME" \
+            dist/mssi-linux-amd64 \
+            dist/mssi-linux-amd64.sha256 \
+            --title "$title" \
+            --notes-file "$notes" \
+            --verify-tag

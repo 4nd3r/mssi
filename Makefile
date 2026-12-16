@@ -1,9 +1,13 @@
 BIN := mssi
 SRC := src
 
-COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
-DATE ?= $(shell date -u +%F)
-LDFLAGS := -X main.buildCommit=$(COMMIT) -X main.buildDate=$(DATE)
+COMMIT ?= $(shell \
+	c=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown); \
+	if [ "$$c" != unknown ] && [ -n "$$(git status --porcelain 2>/dev/null)" ]; then \
+		c="$$c+dirty"; \
+	fi; \
+	echo "$$c")
+LDFLAGS := -X main.buildCommit=$(COMMIT)
 
 # Pure Go builds: no C library dependency.
 CGO_ENABLED := 0
