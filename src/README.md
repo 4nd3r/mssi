@@ -159,9 +159,11 @@ one-letter verb echoes the canonical request name as a uniform slot line with a
 `!` prefix, plus any arguments as typed (`l` -> `HH:MM:SS me !login`,
 `l secret` -> `HH:MM:SS me !login secret`). Arguments are logged there and in
 prompt history. Replies arrive asynchronously as companion pushes and are noted
-in the contact's slot when open, else in the control slot, using the same line
-layout. Malformed payloads fall back to a raw uppercase hex line. `!info` (`i`)
-is local and sends nothing to the companion.
+in the contact's slot using the same line layout. A late reply opens the
+contact's slot again and flags it as activity; manual contacts stay in the
+background source and show the reply when opened explicitly. Malformed payloads
+fall back to a raw uppercase hex line. `!info` (`i`) is local and sends nothing
+to the companion.
 
 | verb | full name | action | decoded reply |
 |---|---|---|---|

@@ -123,6 +123,58 @@ func TestLoginDefaults(t *testing.T) {
 	}
 }
 
+// TestLateRequestReplyAutoOpensSlot: a reply arriving after its contact slot was
+// closed opens the slot again and flags activity instead of landing in control.
+func TestLateRequestReplyAutoOpensSlot(t *testing.T) {
+	app := testApp()
+	app.contacts = []contact{{Name: "rep", Pub: pub(2), Type: advTypeRepeater}}
+	app.openDM(app.contacts[0])
+	app.closeSlot(1)
+	app.cur = 0
+	if app.slots[1].target != nil {
+		t.Fatal("setup: slot 1 must be closed")
+	}
+
+	prefix := [6]byte{2, 2, 2, 2, 2, 2}
+	app.handlePush(companion.Response{
+		Code: companion.PushLoginSuccess,
+		Data: companion.PushLoginSuccessResponse{PubKeyPrefix: prefix, HasServerInfo: true},
+	})
+	s := app.slots[1]
+	if s.target == nil || s.target.kind != dmKind || s.target.prefix != prefix {
+		t.Fatalf("late reply reopened wrong slot: %+v", s.target)
+	}
+	if !s.activity {
+		t.Fatal("slot opened by late reply must flag activity")
+	}
+	if got := strings.Join(s.texts(), "|"); !strings.Contains(got, "rep login OK") {
+		t.Fatalf("late reply slot = %q", got)
+	}
+	if got := strings.Join(app.slots[0].texts(), "|"); strings.Contains(got, "login OK") {
+		t.Fatalf("late reply leaked to control: %q", got)
+	}
+
+	// Manual contacts stay out of visible slots; the reply is kept in the
+	// background source for explicit opening.
+	app2 := testApp()
+	app2.contacts = []contact{{Name: "rep", Pub: pub(2), Type: advTypeRepeater}}
+	app2.scopes = &scopeConfig{manual: []string{"020202020202"}}
+	app2.applyManual()
+	app2.handlePush(companion.Response{
+		Code: companion.PushLoginSuccess,
+		Data: companion.PushLoginSuccessResponse{PubKeyPrefix: prefix, HasServerInfo: true},
+	})
+	for i := 1; i < len(app2.slots); i++ {
+		if tg := app2.slots[i].target; tg != nil && tg.kind == dmKind && tg.prefix == prefix {
+			t.Fatalf("manual late reply bound slot %d", i)
+		}
+	}
+	src := app2.findSource(dmSourceKey(prefix))
+	if src == nil || len(src.lines) != 1 || !strings.Contains(src.lines[0].text, "rep login OK") {
+		t.Fatalf("manual late reply not stored in source: %+v", src)
+	}
+}
+
 // TestLoginResultNotes: the success/fail pushes are noted in the contact's slot,
 // with the permission for success.
 func TestLoginResultNotes(t *testing.T) {

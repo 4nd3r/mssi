@@ -661,26 +661,27 @@ func (a *App) loginFailed(prefix [6]byte) {
 	a.requestResult(prefix, "login failed")
 }
 
-// requestResult notes a request outcome in the contact's slot when open, else in
-// the control slot.
+// requestResult notes a request outcome in the contact's slot.
 func (a *App) requestResult(prefix [6]byte, text string) {
 	a.requestResultLines(prefix, []string{text})
 }
 
 // requestResultLines notes one response line per reply field, each as a uniform
-// data-slot line in the contact's slot (or a plain note if it is closed).
+// data-slot line in the contact's slot. A late reply opens the contact's slot
+// again (unless the contact is manual), so it is not missed.
 func (a *App) requestResultLines(prefix [6]byte, lines []string) {
-	for i := 1; i < len(a.slots); i++ {
-		t := a.slots[i].target
-		if t != nil && t.kind == dmKind && t.prefix == prefix {
-			for _, text := range lines {
-				a.addSlotMessage(i, a.peerName(i), text, false)
-			}
-			return
+	src := a.sourceForDM(prefix)
+	if a.autoBindSource(src) < 0 && !a.sourceManual(src) {
+		for _, text := range lines {
+			a.logWarn("mesh", "no free slot: %s", text)
 		}
 	}
+	sender := ""
+	if src != nil && src.target != nil {
+		sender = src.target.name
+	}
 	for _, text := range lines {
-		a.note(text)
+		a.addSlotMessageSrc(src, sender, text, false)
 	}
 }
 
