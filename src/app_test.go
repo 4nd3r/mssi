@@ -857,7 +857,7 @@ func TestCommandEcho(t *testing.T) {
 
 	app.control("async")
 	if got := app.slots[0].texts(); got[len(got)-1] != "async" {
-		t.Fatalf("note not appended: %q", got)
+		t.Fatalf("control line not appended: %q", got)
 	}
 }
 
