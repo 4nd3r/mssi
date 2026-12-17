@@ -250,6 +250,17 @@ func (a *App) forgetLine(l *line) {
 			delete(a.pendingAck, k)
 		}
 	}
+	for k, ln := range a.pendingReplies {
+		if ln == l {
+			delete(a.pendingReplies, k)
+		}
+	}
+	for k, req := range a.pendingReqs {
+		if req.line == l {
+			req.line = nil
+			a.pendingReqs[k] = req
+		}
+	}
 }
 
 // saveSourceMessages rewrites the source's message file from its persisted

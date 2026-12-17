@@ -392,6 +392,110 @@ func TestRequestRepliesConfirmEchoes(t *testing.T) {
 	checkReplied(discover, "discover")
 }
 
+// fakeErrorCompanion answers every command with RESP_ERR.
+func fakeErrorCompanion(t *testing.T, dev net.Conn) {
+	t.Helper()
+	go func() {
+		parser := companion.NewFrameParser()
+		buf := make([]byte, 512)
+		for {
+			n, err := dev.Read(buf)
+			if err != nil {
+				return
+			}
+			for _, f := range parser.Feed(buf[:n]) {
+				if len(f.Data) == 0 {
+					continue
+				}
+				dev.Write(mustFrame(companion.FrameTypeIncoming,
+					[]byte{companion.RespErr, companion.ErrCodeIllegalArg}))
+			}
+		}
+	}()
+}
+
+// TestFailedRequestClearsPendingConfirmation: a companion send error clears the
+// request echo's confirm list and reply waiter, so it is not dimmed forever and
+// a later push cannot falsely mark it replied.
+func TestFailedRequestClearsPendingConfirmation(t *testing.T) {
+	host, dev := net.Pipe()
+	t.Cleanup(func() { host.Close(); dev.Close() })
+	link := NewLink(host)
+	go link.Run()
+	fakeErrorCompanion(t, dev)
+	app := testApp()
+	app.link = link
+	app.self = "me"
+	key := pub(9)
+	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
+	prefix := [6]byte{9, 9, 9, 9, 9, 9}
+	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: prefix}
+	app.slots[1].mode = modeRequest
+	app.cur = 1
+
+	run := func(verb string) *line {
+		t.Helper()
+		before := len(app.slots[1].lines)
+		app.runRequest(1, verb)
+		if len(app.slots[1].lines) != before+1 {
+			t.Fatalf("%s: no echo line", verb)
+		}
+		l := app.slots[1].lines[before]
+		if strings.Join(l.msg.Confirm, ",") != confirmReplied {
+			t.Fatalf("%s: echo not initially confirmable: %+v", verb, l.msg)
+		}
+		runUpdates(t, app)
+		if len(l.msg.Confirm) != 0 || l.msg.Replied || l.unconfirmed() {
+			t.Fatalf("%s: failed request still pending: %+v", verb, l.msg)
+		}
+		return l
+	}
+
+	status := run("s")
+	for _, verb := range []string{"l", "t", "a", "n", "m", "r", "o", "c", "d", "p"} {
+		run(verb)
+	}
+	if len(app.pendingReplies) != 0 {
+		t.Fatalf("pendingReplies left after failed requests: %v", app.pendingReplies)
+	}
+	app.handlePush(companion.Response{
+		Code: companion.PushStatusResponse,
+		Data: companion.PushStatusResp{PubKeyPrefix: prefix, StatusData: []byte{1, 2, 3}},
+	})
+	if status.msg.Replied {
+		t.Fatal("stale push marked failed request replied")
+	}
+}
+
+// TestForgetLineCleansRequestWaiters: trimming a history line clears its
+// prefix-correlated waiter and detaches it from tag-correlated pending requests.
+func TestForgetLineCleansRequestWaiters(t *testing.T) {
+	app := testApp()
+	app.self = "me"
+	prefix := [6]byte{9, 9, 9, 9, 9, 9}
+	l := app.addMsg(1, &message{
+		Timestamp: 1, Sender: "me", Message: "!status", Own: true,
+		Confirm: []string{confirmReplied},
+	})
+	app.awaitReply(prefix, replyStatus, l)
+	const tag = uint32(42)
+	app.pendingReqs = map[uint32]pendingRequest{
+		tag: {prefix: prefix, label: "acl", line: l},
+	}
+
+	app.forgetLine(l)
+	if _, ok := app.pendingReplies[pendingReplyKey{prefix: prefix, kind: replyStatus}]; ok {
+		t.Fatal("forgetLine left pendingReplies entry")
+	}
+	if req, ok := app.pendingReqs[tag]; !ok || req.line != nil {
+		t.Fatalf("forgetLine left pendingReqs line: %+v (ok=%v)", req, ok)
+	}
+	app.replyReceived(prefix, replyStatus)
+	if l.msg.Replied {
+		t.Fatal("reply after forgetLine marked trimmed line replied")
+	}
+}
+
 // TestLocalRequestsNotConfirmable: local/no-air requests and refused requests
 // have no confirm list and are never dimmed.
 func TestLocalRequestsNotConfirmable(t *testing.T) {

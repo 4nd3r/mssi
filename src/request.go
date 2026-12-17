@@ -103,6 +103,27 @@ func (a *App) markReplied(l *line) {
 	a.dirty = true
 }
 
+// abandonRequest clears a request echo's pending confirmation after the
+// companion send failed before the request went on the air.
+func (a *App) abandonRequest(l *line) {
+	if l == nil || l.msg == nil || l.msg.Replied || len(l.msg.Confirm) == 0 {
+		return
+	}
+	l.msg.Confirm = nil
+	a.saveSourceMessages(l.owner)
+	a.dirty = true
+}
+
+// cancelPendingReply removes the waiter for a failed prefix-correlated request
+// only if it still points at this echo, then clears the echo's pending dim.
+func (a *App) cancelPendingReply(prefix [6]byte, kind string, l *line) {
+	key := pendingReplyKey{prefix: prefix, kind: kind}
+	if cur, ok := a.pendingReplies[key]; ok && cur == l {
+		delete(a.pendingReplies, key)
+	}
+	a.abandonRequest(l)
+}
+
 // findRequestVerb matches a request-mode token: the one-letter key or the full
 // request name.
 func findRequestVerb(token string) (requestVerb, bool) {
@@ -212,6 +233,7 @@ func (a *App) doLogin(s *slot, password string, l *line) {
 			10*time.Second, companion.RespSent, companion.RespErr)
 		if err != nil {
 			a.post(func() {
+				a.cancelPendingReply(prefix, replyLogin, l)
 				a.logError("mesh", "login %s: %v", a.contactName(prefix), err)
 			})
 			return
@@ -259,6 +281,7 @@ func (a *App) doStatus(s *slot, l *line) {
 			10*time.Second, companion.RespSent, companion.RespErr)
 		if err != nil {
 			a.post(func() {
+				a.cancelPendingReply(prefix, replyStatus, l)
 				a.logError("mesh", "status %s: %v", a.contactName(prefix), err)
 			})
 			return
@@ -286,6 +309,7 @@ func (a *App) doTelemetry(s *slot, l *line) {
 			10*time.Second, companion.RespSent, companion.RespErr)
 		if err != nil {
 			a.post(func() {
+				a.cancelPendingReply(prefix, replyTelemetry, l)
 				a.logError("mesh", "telemetry %s: %v", a.contactName(prefix), err)
 			})
 			return
@@ -371,6 +395,7 @@ func (a *App) doBinaryReq(s *slot, label string, reqData []byte, offset uint16, 
 			10*time.Second, companion.RespSent, companion.RespErr)
 		if err != nil {
 			a.post(func() {
+				a.abandonRequest(l)
 				a.logError("mesh", "%s %s: %v", label, a.contactName(prefix), err)
 			})
 			return
@@ -441,6 +466,7 @@ func (a *App) doAnonReq(s *slot, label string, reqType byte, l *line) {
 			10*time.Second, companion.RespSent, companion.RespErr)
 		if err != nil {
 			a.post(func() {
+				a.abandonRequest(l)
 				a.logError("mesh", "%s %s: %v", label, a.contactName(prefix), err)
 			})
 			return
@@ -562,6 +588,7 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 			if err != nil {
 				a.post(func() {
 					delete(a.pathApply, prefix)
+					a.cancelPendingReply(prefix, replyDiscovery, l)
 					a.logError("mesh", "path %s: %v", who, err)
 				})
 				return
@@ -707,6 +734,7 @@ func (a *App) doDiscover(s *slot, l *line) {
 			10*time.Second, companion.RespSent, companion.RespErr)
 		if err != nil {
 			a.post(func() {
+				a.cancelPendingReply(prefix, replyDiscovery, l)
 				a.logError("mesh", "discover %s: %v", a.contactName(prefix), err)
 			})
 			return
