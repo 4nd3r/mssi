@@ -375,15 +375,17 @@ func (a *App) send(i int, text string) {
 				}
 				a.logDebug("send", "dm=%X ts=%d text=%q", t.prefix[:], ts, text)
 			}
-			key := chanKey{ch: t.chIdx, ts: ts, sender: a.self, text: textKey(text)}
+			var key chanKey
 			m := &message{
 				Timestamp: ts,
 				Sender:    a.self,
 				Message:   text,
-				Own:       true, Obs: a.observerCount(key), Scope: scope,
+				Own:       true, Scope: scope,
 			}
 			switch {
 			case t.kind == channelKind:
+				key = chanKey{ch: t.chIdx, ts: ts, sender: a.self, text: textKey(text)}
+				m.Obs = a.observerCount(key)
 				m.Confirm = []string{confirmObs, confirmReps}
 			case t.kind == dmKind && txtType == companion.TxtTypePlain:
 				m.Confirm = []string{confirmAcked}

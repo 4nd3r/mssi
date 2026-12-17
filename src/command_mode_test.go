@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 )
@@ -129,6 +130,30 @@ func TestDMSendTxtType(t *testing.T) {
 	}
 	if typ := send(app.contacts[2], true); typ != 1 {
 		t.Fatalf("repeater command: txt type %d, want 1 (CLI_DATA)", typ)
+	}
+}
+
+// TestDMSendIgnoresChannelObservers: a DM send must not pick up observer counts
+// keyed by channel 0 at the same timestamp, sender and text.
+func TestDMSendIgnoresChannelObservers(t *testing.T) {
+	app, cmds := scopeTestApp(t)
+	now := time.Now().Unix()
+	app.observers = make(map[chanKey]map[string]bool)
+	for ts := now - 2; ts <= now+5; ts++ {
+		key := chanKey{ch: 0, ts: uint32(ts), sender: "me", text: textKey("hi")}
+		app.observers[key] = map[string]bool{"observer": true}
+	}
+	app.self = "me"
+	app.contacts = []contact{{Name: "bob", Pub: pub(5), Type: advTypeChat}}
+	app.slots[1].target = &target{kind: dmKind, name: "bob", prefix: [6]byte{5, 5, 5, 5, 5, 5}}
+	app.cur = 1
+
+	app.send(1, "hi")
+	waitCommands(t, cmds, 1)
+	drainPost(t, app)
+	last := app.slots[1].lines[len(app.slots[1].lines)-1]
+	if last.msg == nil || last.msg.Obs != 0 {
+		t.Fatalf("DM observer count = %+v, want 0", last.msg)
 	}
 }
 
