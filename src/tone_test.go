@@ -252,10 +252,10 @@ func TestDMPromptTones(t *testing.T) {
 	}
 }
 
-// TestUnheardChannelDimmed: a channel line with no hop count and no repeats
-// (broker-only, or our own send that nothing repeated back yet) is dimmed as a
-// whole; a delivery or a heard repeat returns it to normal.
-func TestUnheardObserverMetaBright(t *testing.T) {
+// TestIncomingObserverMetaDim: an incoming broker-only channel line keeps
+// normal text and its observer count is never specially brightened; chat meta
+// is always dim.
+func TestIncomingObserverMetaDim(t *testing.T) {
 	scr := tcell.NewSimulationScreen("UTF-8")
 	if err := scr.Init(); err != nil {
 		t.Fatal(err)
@@ -288,38 +288,20 @@ func TestUnheardObserverMetaBright(t *testing.T) {
 	if a := attrsAt(scr, 13, 0); a&(tcell.AttrDim|tcell.AttrBold) != 0 {
 		t.Error("message body must use the normal styling")
 	}
-	// Only the observer meta field ("2o", right-aligned before the scope) is
-	// bright. meta = "2o #ee", width 6, starts at 34; scope starts at 37.
-	if attrsAt(scr, 34, 0)&tcell.AttrBold == 0 || attrsAt(scr, 35, 0)&tcell.AttrBold == 0 {
-		t.Error("observer meta field must be bright while unheard")
-	}
-	if attrsAt(scr, 37, 0)&tcell.AttrDim == 0 {
-		t.Error("scope part of the meta must stay dim")
+	// meta = "2o #ee", width 6, starts at 34; both parts are dim, never bright.
+	for _, x := range []int{34, 35, 37} {
+		if attrsAt(scr, x, 0)&tcell.AttrDim == 0 || attrsAt(scr, x, 0)&tcell.AttrBold != 0 {
+			t.Errorf("meta cell %d must be dim and not bright", x)
+		}
 	}
 
-	// The radio delivers it: hop count known -> the whole meta dims.
+	// The radio delivers it: hop count known, meta still all dim.
 	hops := 1
 	l.msg.Hops = &hops
 	app.render()
 	// meta = "1h 2o #ee", width 9, starts at 31; "2o" at 34..35.
-	if attrsAt(scr, 34, 0)&tcell.AttrDim == 0 {
-		t.Error("observer meta field must dim once the message is on air")
-	}
-
-	// Own send, nothing repeated back: bright observer field again.
-	l.msg.Hops = nil
-	l.msg.Reps = 0
-	app.render()
-	if attrsAt(scr, 34, 0)&tcell.AttrBold == 0 {
-		t.Error("observer meta field must be bright while unheard")
-	}
-
-	// A repeat is heard: meta dim, even without a hop count.
-	l.msg.Reps = 1
-	app.render()
-	// meta = "1r 2o #ee", width 9; "2o" at 34..35.
-	if attrsAt(scr, 34, 0)&tcell.AttrDim == 0 {
-		t.Error("observer meta field must dim after a repeat")
+	if attrsAt(scr, 34, 0)&tcell.AttrDim == 0 || attrsAt(scr, 34, 0)&tcell.AttrBold != 0 {
+		t.Error("observer meta must stay dim once the message is heard")
 	}
 	if a := attrsAt(scr, 13, 0); a&(tcell.AttrDim|tcell.AttrBold) != 0 {
 		t.Error("message body must keep the normal styling")
@@ -342,6 +324,125 @@ func TestDMWithoutHopsNotDimmed(t *testing.T) {
 	app.render()
 	if attrsAt(scr, 13, 0)&tcell.AttrDim != 0 {
 		t.Error("DM line without hops must not be dim")
+	}
+}
+
+// TestOwnChannelUnconfirmedDimmed: our own channel send is dimmed as a whole
+// until a repeat or an observer is seen; then it returns to normal styling.
+func TestOwnChannelUnconfirmedDimmed(t *testing.T) {
+	scr := tcell.NewSimulationScreen("UTF-8")
+	if err := scr.Init(); err != nil {
+		t.Fatal(err)
+	}
+	scr.SetSize(40, 3)
+	app := testApp()
+	app.scr = scr
+	app.slots[1].target = &target{kind: channelKind, name: "mesh", chIdx: 0}
+	app.cur = 1
+	l := app.addMsg(1, &message{
+		Timestamp: 1000, Sender: "me", Message: "hi", Scope: "#ee", Own: true,
+		Confirm: []string{confirmObs, confirmReps},
+	})
+	app.render()
+	// "HH:MM:SS me hi": sender at 9, body at 12.
+	if attrsAt(scr, 9, 0)&tcell.AttrDim == 0 || attrsAt(scr, 9, 0)&tcell.AttrBold != 0 {
+		t.Error("sender of an unconfirmed own channel send must be dim, not bright")
+	}
+	if attrsAt(scr, 12, 0)&tcell.AttrDim == 0 {
+		t.Error("body of an unconfirmed own channel send must be dim")
+	}
+
+	// An observer confirms it even when our radio never heard a copy.
+	l.msg.Obs = 2
+	app.render()
+	row := rows(scr)[0]
+	if !strings.HasSuffix(row, "2o #ee") {
+		t.Fatalf("row = %q, want observer meta", row)
+	}
+	if attrsAt(scr, 12, 0)&(tcell.AttrDim|tcell.AttrBold) != 0 {
+		t.Error("body must be normal once an observer confirms the send")
+	}
+	if attrsAt(scr, 9, 0)&tcell.AttrBold == 0 {
+		t.Error("sender must be bright once confirmed")
+	}
+	// meta = "2o #ee" width 6, starts at 34; the observer field is not bright.
+	if attrsAt(scr, 34, 0)&tcell.AttrBold != 0 || attrsAt(scr, 34, 0)&tcell.AttrDim == 0 {
+		t.Error("observer meta must be dim once the send is confirmed")
+	}
+
+	// A heard repeat is confirmation too.
+	l.msg.Obs = 0
+	l.msg.Reps = 1
+	app.render()
+	if attrsAt(scr, 12, 0)&(tcell.AttrDim|tcell.AttrBold) != 0 {
+		t.Error("body must be normal once a repeat is heard")
+	}
+}
+
+// TestOwnDMChatUnconfirmedDimmed: a plain DM chat send to a companion or room
+// server is dimmed until its ACK arrives; CLI/request lines are not dimmed.
+func TestOwnDMChatUnconfirmedDimmed(t *testing.T) {
+	scr := tcell.NewSimulationScreen("UTF-8")
+	if err := scr.Init(); err != nil {
+		t.Fatal(err)
+	}
+	scr.SetSize(40, 3)
+	app := testApp()
+	app.scr = scr
+	app.slots[1].target = &target{kind: dmKind, name: "room", prefix: [6]byte{4, 4, 4, 4, 4, 4}}
+	app.cur = 1
+	l := app.addMsg(1, &message{
+		Timestamp: 1000, Sender: "me", Message: "hi", Own: true, Confirm: []string{confirmAcked},
+	})
+	app.render()
+	if attrsAt(scr, 9, 0)&tcell.AttrDim == 0 || attrsAt(scr, 9, 0)&tcell.AttrBold != 0 {
+		t.Error("sender of an unconfirmed DM chat must be dim, not bright")
+	}
+	if attrsAt(scr, 12, 0)&tcell.AttrDim == 0 {
+		t.Error("body of an unconfirmed DM chat must be dim")
+	}
+
+	app.markAck(l, 7)
+	app.ackConfirmed(7)
+	app.render()
+	if !strings.HasSuffix(rows(scr)[0], "A") {
+		t.Fatalf("row = %q, want ACK meta", rows(scr)[0])
+	}
+	if attrsAt(scr, 12, 0)&(tcell.AttrDim|tcell.AttrBold) != 0 {
+		t.Error("body must be normal once ACKed")
+	}
+	if attrsAt(scr, 9, 0)&tcell.AttrBold == 0 {
+		t.Error("sender must be bright once ACKed")
+	}
+	// ACK meta is right-aligned at column 39 and dim.
+	if attrsAt(scr, 39, 0)&tcell.AttrDim == 0 {
+		t.Error("ACK meta must be dim")
+	}
+
+	// Request echoes dim until a reply; CLI lines have no confirmation path.
+	req := app.addMsg(1, &message{
+		Timestamp: 1001, Sender: "me", Message: "!status", Own: true,
+		Confirm: []string{confirmReplied},
+	})
+	app.slots[1].target = &target{kind: dmKind, name: "room", prefix: [6]byte{4, 4, 4, 4, 4, 4}}
+	app.slots[1].lines = []*line{req}
+	app.render()
+	if attrsAt(scr, 12, 0)&tcell.AttrDim == 0 {
+		t.Error("unreplied request echo must be dimmed")
+	}
+	req.msg.Replied = true
+	app.render()
+	if attrsAt(scr, 12, 0)&(tcell.AttrDim|tcell.AttrBold) != 0 {
+		t.Error("replied request echo must be normal")
+	}
+
+	cli := app.addMsg(1, &message{
+		Timestamp: 1002, Sender: "me", Message: "status", Own: true,
+	})
+	app.slots[1].lines = []*line{cli}
+	app.render()
+	if attrsAt(scr, 12, 0)&tcell.AttrDim != 0 {
+		t.Error("CLI command line must not be dimmed")
 	}
 }
 

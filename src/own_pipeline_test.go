@@ -84,10 +84,10 @@ func TestOwnPipelineCounters(t *testing.T) {
 	}
 }
 
-// TestSendMarksOwnAndResendReplaces: our echo carries own:true (persisted), and
-// resending the same text replaces a previous evidence-less own line, keeping
-// intervening messages in order and appending the new echo at the end.
-func TestSendMarksOwnAndResendReplaces(t *testing.T) {
+// TestSendKeepsPriorOwnAttempts: our echo carries own:true (persisted), and a
+// resend with the same text is a new message; earlier attempts stay in the
+// transcript and history, still dimmed until they get their own evidence.
+func TestSendKeepsPriorOwnAttempts(t *testing.T) {
 	app, src := stateApp(t)
 	app.self = "me"
 	link, cmds := fakeCompanion(t)
@@ -96,41 +96,34 @@ func TestSendMarksOwnAndResendReplaces(t *testing.T) {
 
 	// Previous attempt: own, same text, no evidence. A foreign message arrives
 	// after it, so the own line is no longer the last line in the slot.
-	app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "again",
-		Own: true, Scope: "#tartu"})
+	oldLine := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "again",
+		Own: true, Scope: "#tartu", Confirm: []string{confirmObs, confirmReps}})
 	app.addMsg(1, &message{Timestamp: 200, Sender: "bob", Message: "middle", Hops: hp(1)})
-	oldLine := app.slots[1].lines[0]
 
 	app.send(1, "again")
 	waitCommands(t, cmds, 1)
 	drainPost(t, app)
 
 	lines := app.slots[1].lines
-	if len(lines) != 2 {
-		t.Fatalf("lines = %d, want old attempt replaced (2 lines)", len(lines))
+	if len(lines) != 3 {
+		t.Fatalf("lines = %d, want old attempt kept plus new echo (3 lines)", len(lines))
 	}
-	if lines[0].msg.Sender != "bob" || lines[0].msg.Message != "middle" {
-		t.Fatalf("line 0 = %+v, want the intervening message preserved", lines[0].msg)
+	if lines[0] != oldLine || !lines[0].unconfirmed() {
+		t.Fatalf("line 0 = %+v, want old attempt kept dimmed", lines[0].msg)
 	}
-	newLine := lines[1]
-	if newLine.msg.Message != "again" || !newLine.msg.Own {
-		t.Fatalf("new echo = %+v, want own message at the end", newLine.msg)
+	if lines[1].msg.Sender != "bob" || lines[1].msg.Message != "middle" {
+		t.Fatalf("line 1 = %+v, want the intervening message preserved", lines[1].msg)
 	}
-	for _, l := range lines {
-		if l == oldLine {
-			t.Fatal("old attempt line still present")
-		}
-	}
-	for _, ln := range app.sentChan {
-		if ln == oldLine {
-			t.Fatal("old attempt still tracked in sentChan")
-		}
+	newLine := lines[2]
+	if newLine.msg.Message != "again" || !newLine.msg.Own || !newLine.unconfirmed() {
+		t.Fatalf("new echo = %+v, want own message at the end, dimmed", newLine.msg)
 	}
 
-	// The history file is rewritten without the replaced line, order kept.
+	// The history file keeps all attempts in order.
 	msgs := readMessages(app.dirs.stateFile(app.devKey, "messages", src))
-	if len(msgs) != 2 || msgs[0].Sender != "bob" || msgs[0].Message != "middle" ||
-		msgs[1].Message != "again" || !msgs[1].Own {
+	if len(msgs) != 3 || msgs[0].Sender != "me" || msgs[0].Message != "again" ||
+		!msgs[0].Own || msgs[1].Message != "middle" ||
+		msgs[2].Message != "again" || !msgs[2].Own {
 		t.Fatalf("history file = %+v", msgs)
 	}
 	raw, err := os.ReadFile(app.dirs.stateFile(app.devKey, "messages", src))
@@ -139,13 +132,6 @@ func TestSendMarksOwnAndResendReplaces(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), `"own":true`) {
 		t.Fatalf("history JSON lacks own:true: %s", raw)
-	}
-
-	// A late delivery of the abandoned attempt must not reappear.
-	old := oldLine.msg
-	app.channelMessage(0, old.Timestamp, meshcore.MakePathLen(1, 1), "me: again")
-	if n := len(app.slots[1].lines); n != 2 {
-		t.Fatalf("late copy of replaced attempt added a line: %d", n)
 	}
 }
 

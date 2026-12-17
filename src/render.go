@@ -304,8 +304,7 @@ type seg struct {
 }
 
 // row is one drawn chat row: styled text plus its right-aligned meta. brights
-// lists meta byte ranges drawn bright: the observer field of a channel message
-// with no evidence of being on the air yet, or a listing row's F and slot key.
+// lists meta byte ranges drawn bright: a listing row's F and slot key only.
 type row struct {
 	segs    []seg
 	meta    string
@@ -363,7 +362,7 @@ func wrapLine(l *line, width int) []row {
 	if meta != "" {
 		first := &rows[0]
 		first.meta = meta
-		if l.listRow || l.unheard() {
+		if l.listRow {
 			first.brights = brights
 		}
 	}
@@ -453,9 +452,9 @@ func indentClusters(indent int) []cluster {
 }
 
 // lineClusters splits a line into grapheme clusters, dimming the timestamp and
-// brightening the sender of a chat message. The message text itself is never
-// dimmed; a channel message with no evidence of being on the air is marked by a
-// bright observer meta field instead (see drawRow).
+// brightening the sender of a chat message. An own message that is still
+// waiting for confirmation is dimmed as a whole until one of its confirm
+// fields has evidence.
 func lineClusters(l *line) []cluster {
 	type mark struct {
 		start, end int // byte range
@@ -488,15 +487,20 @@ func lineClusters(l *line) []cluster {
 		// dim itself, with F and the slot key bright).
 		marks = append(marks, mark{l.idStart, l.idEnd, toneDark})
 	}
+	dimAll := l.unconfirmed()
 	var cs []cluster
 	gr := uniseg.NewGraphemes(l.text)
 	pos := 0
 	for gr.Next() {
 		s := gr.Str()
 		t := toneNormal
-		for _, m := range marks {
-			if pos >= m.start && pos+len(s) <= m.end {
-				t = m.tone
+		if dimAll {
+			t = toneDark
+		} else {
+			for _, m := range marks {
+				if pos >= m.start && pos+len(s) <= m.end {
+					t = m.tone
+				}
 			}
 		}
 		cs = append(cs, cluster{s: s, w: gr.Width(), tone: t})

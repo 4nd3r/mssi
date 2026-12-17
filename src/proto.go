@@ -376,15 +376,17 @@ func (a *App) send(i int, text string) {
 				a.logDebug("send", "dm=%X ts=%d text=%q", t.prefix[:], ts, text)
 			}
 			key := chanKey{ch: t.chIdx, ts: ts, sender: a.self, text: textKey(text)}
-			a.dropPriorSend(src, text, t, key)
-			if a.discarded != nil {
-				delete(a.discarded, key) // resend in the same second reuses the key
-			}
 			m := &message{
 				Timestamp: ts,
 				Sender:    a.self,
 				Message:   text,
 				Own:       true, Obs: a.observerCount(key), Scope: scope,
+			}
+			switch {
+			case t.kind == channelKind:
+				m.Confirm = []string{confirmObs, confirmReps}
+			case t.kind == dmKind && txtType == companion.TxtTypePlain:
+				m.Confirm = []string{confirmAcked}
 			}
 			l := a.addMsgSrc(src, m)
 			if l == nil {
@@ -523,10 +525,12 @@ func (a *App) handlePush(r companion.Response) {
 		}
 	case companion.PushStatusResponse:
 		if c, ok := r.Data.(companion.PushStatusResp); ok {
+			a.replyReceived(c.PubKeyPrefix, replyStatus)
 			a.requestResultLines(c.PubKeyPrefix, a.statusLines(c.PubKeyPrefix, c.StatusData))
 		}
 	case companion.PushTelemetryResponse:
 		if c, ok := r.Data.(companion.PushTelemetryResp); ok {
+			a.replyReceived(c.PubKeyPrefix, replyTelemetry)
 			a.requestResultLines(c.PubKeyPrefix, telemetryLines(c.LPPData))
 		}
 	case companion.PushBinaryResponse:
@@ -535,6 +539,7 @@ func (a *App) handlePush(r companion.Response) {
 		}
 	case companion.PushPathDiscoveryResponse:
 		if c, ok := r.Data.(companion.PushPathDiscoveryResp); ok {
+			a.replyReceived(c.PubKeyPrefix, replyDiscovery)
 			a.requestResultLines(c.PubKeyPrefix, []string{
 				"received via " + formatPath(c.OutPathLen, c.OutPath),
 				"replied via " + formatPath(c.InPathLen, c.InPath),
@@ -708,11 +713,6 @@ func (a *App) channelMessageFrom(idx int, ts uint32, pathLen byte, text string, 
 		nick, body = "", text
 	}
 	key := chanKey{ch: idx, ts: ts, sender: nick, text: textKey(body)}
-	if a.isDiscarded(key) {
-		a.logDebug("mesh", "ignored replaced attempt channel=%s ts=%d text=%q",
-			a.channelRef(idx), ts, shortText(body))
-		return
-	}
 	src := a.sourceForChannel(idx)
 	if i := a.autoBindSource(src); i < 0 && !a.sourceManual(src) {
 		a.logWarn("mesh", "no free slot: %s", a.formatChannel(ts, text))

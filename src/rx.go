@@ -195,9 +195,6 @@ func (a *App) groupDecoded(chIdx int, m *meshcore.GroupTextPayload, pkt *meshcor
 		nick, body = "", full
 	}
 	key := chanKey{ch: chIdx, ts: m.Timestamp, sender: nick, text: textKey(body)}
-	if a.isDiscarded(key) {
-		return
-	}
 
 	// Our own send is identified by the echo line we created for this exact
 	// channel+timestamp, not by the sender name: several of our devices may
@@ -281,17 +278,4 @@ func (a *App) pruneMeta() {
 			}
 		}
 	}
-	if len(a.discarded) > 512 {
-		for k := range a.discarded {
-			if now > k.ts+600 {
-				delete(a.discarded, k)
-			}
-		}
-	}
-}
-
-// isDiscarded reports whether a channel key belongs to a replaced own attempt
-// whose late copies must be ignored.
-func (a *App) isDiscarded(key chanKey) bool {
-	return a.discarded[key]
 }

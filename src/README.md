@@ -294,11 +294,13 @@ stable sorted key order. Optional fields are omitted when zero/false/nil.
 | JSON field | meaning |
 |---|---|
 | `acked` | our DM was ACKed |
+| `confirm` | message fields that can confirm this own send; any one clears the unconfirmed dim: `["obs","reps"]` for channel chat, `["acked"]` for plain DM chat; omitted when no confirmation is possible |
 | `hops` | flood hops heard. Absent = never heard (broker-only), `0` = heard directly |
 | `message` | message body text |
 | `obs` | distinct MQTT observers that published the message |
 | `own` | message we sent (our echo line) |
 | `queued` | drained from the companion's offline queue at startup |
+| `replied` | our request echo got a matched reply |
 | `reps` | copies of our own channel message this radio heard |
 | `scope` | region label the message was sent or heard on |
 | `sender` | sender nick, contact name, or our node name |
@@ -375,20 +377,19 @@ hang under the message text
 (after `HH:MM:SS name `), so long messages stay one visual block, and a word
 longer than a row breaks at the row edge instead of leaving the header alone.
 The right-aligned message meta sits on the first row with the timestamp and name
-and carries what is known. The message text is never dimmed. For a channel
-message this radio never heard and that nothing repeated, the observer meta
-field (`4o`) is drawn bright and the rest of the meta stays dim. Once there is
-evidence it was on the air (hops or repeats), the field dims with the rest.
+and carries what is known; chat meta is always drawn dim. Our own channel chat
+lines stay dimmed as a whole until a repeat or MQTT observer confirms the send;
+our own plain DM chat lines (companion/user and room server) stay dimmed until
+the ACK arrives. Request-mode echoes that expect a reply stay dimmed until a
+matching reply arrives. CLI commands, local/no-air requests (`!info`,
+`!logout`, local `!path` forms) and refused requests have no `confirm` list and
+are never dimmed.
 
 Messages are sent once. `mssi` never retries a send automatically. To retry,
 recall the text with `up` and submit again. Use the meta to judge: if observers
-or repeats appeared, it got out. A resend of the exact same text in the same
-slot replaces our previous own line at the end of the transcript when that
-previous attempt has no repeats, observers or ACK yet, so each attempt gets
-fresh meta. If it already had evidence, it stays and the new send is a separate
-message.
-Other messages received meanwhile keep their order, and late copies or
-observations of the replaced attempt are ignored.
+or repeats appeared, it got out. A resend is a new message: every attempt stays
+in the transcript and history in order, and an earlier attempt without evidence
+remains dimmed until its own copies or observations arrive.
 
 ## Message meta
 

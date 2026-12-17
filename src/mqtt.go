@@ -233,9 +233,6 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 	if obs.observer == "" {
 		return
 	}
-	if a.isDiscarded(obs.key) {
-		return
-	}
 	if a.observers == nil {
 		a.observers = make(map[chanKey]map[string]bool)
 	}

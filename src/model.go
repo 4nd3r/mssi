@@ -87,9 +87,8 @@ func (l *line) lineSender() string {
 }
 
 // metaParts is the right-aligned message meta ("A 2h 3r 4o #scope") plus the
-// byte range of the observer meta field inside it, so the renderer can
-// highlight just that field. Listing rows return their own right-aligned tail
-// and bright ranges (F and slot key).
+// bright byte ranges of a listing row's tail (F and slot key). Chat meta is
+// always drawn dim.
 func (l *line) metaParts() (text string, ranges [][2]int) {
 	if l.listRow && l.listMeta != "" {
 		return l.listMeta, l.listBright
@@ -103,15 +102,12 @@ func (l *line) metaParts() (text string, ranges [][2]int) {
 	if m.Own && !m.Acked && m.Reps == 0 && m.Obs == 0 {
 		return "", nil
 	}
-	obsStart, obsEnd := -1, -1
 	var b strings.Builder
-	add := func(part string) int {
+	add := func(part string) {
 		if b.Len() > 0 {
 			b.WriteByte(' ')
 		}
-		start := b.Len()
 		b.WriteString(part)
-		return start
 	}
 	if m.Acked {
 		add("A")
@@ -123,8 +119,7 @@ func (l *line) metaParts() (text string, ranges [][2]int) {
 		add(strconv.Itoa(m.Reps) + "r")
 	}
 	if m.Obs > 0 {
-		obsStart = add(strconv.Itoa(m.Obs) + "o")
-		obsEnd = b.Len()
+		add(strconv.Itoa(m.Obs) + "o")
 	}
 	if m.Scope != "" {
 		add(m.Scope)
@@ -132,10 +127,7 @@ func (l *line) metaParts() (text string, ranges [][2]int) {
 	if m.Queued {
 		add("Q")
 	}
-	if obsStart >= 0 {
-		ranges = append(ranges, [2]int{obsStart, obsEnd})
-	}
-	return b.String(), ranges
+	return b.String(), nil
 }
 
 // meta is the right-aligned message meta text.
@@ -230,15 +222,15 @@ type App struct {
 	defScope string // device default scope name, shown for unassigned channels
 	defKey   []byte // device default scope key (16 bytes), if any
 
-	sentChan    map[chanKey]*line         // our own channel sends, by channel and timestamp
-	discarded   map[chanKey]bool          // replaced own attempts: ignore late copies
-	pendingReqs map[uint32]pendingRequest // binary/anon requests by RESP_SENT tag
-	earlyReqs   map[uint32][]byte         // binary replies that beat tag registration
-	pathApply   map[[6]byte]bool          // bare "path" discovery: apply reply path
-	chanMeta    map[chanKey]*chanRec
-	observers   map[chanKey]map[string]bool // MQTT observers per channel message
-	pendingAck  map[uint32]*line            // our DM sends, so an ACK can be attached
-	earlyAck    map[uint32]bool             // ACKs seen before the echo line existed
+	sentChan       map[chanKey]*line         // our own channel sends, by channel and timestamp
+	pendingReqs    map[uint32]pendingRequest // binary/anon requests by RESP_SENT tag
+	earlyReqs      map[uint32][]byte         // binary replies that beat tag registration
+	pathApply      map[[6]byte]bool          // bare "path" discovery: apply reply path
+	pendingReplies map[pendingReplyKey]*line // prefix-correlated replies (login/status/telemetry/discovery)
+	chanMeta       map[chanKey]*chanRec
+	observers      map[chanKey]map[string]bool // MQTT observers per channel message
+	pendingAck     map[uint32]*line            // our DM sends, so an ACK can be attached
+	earlyAck       map[uint32]bool             // ACKs seen before the echo line existed
 }
 
 func NewApp(scr tcell.Screen, link *Link, d dirs, cfg *scopeConfig) *App {
@@ -385,10 +377,9 @@ func (a *App) addLineSrc(src *source, text string) *line {
 	return l
 }
 
-// unheard reports a channel message with no evidence that it was on the air:
-// no hop count (this radio never received a copy) and no repeats (no rebroadcast
-// of our own message was heard). This covers broker-only messages and our own
-// sends that nothing has repeated back yet.
-func (l *line) unheard() bool {
-	return l.chanLine && l.msg != nil && l.msg.Hops == nil && l.msg.Reps == 0
+// unconfirmed reports an own message with listed confirmation fields and no
+// evidence yet. Own messages without a confirm list are never dimmed.
+func (l *line) unconfirmed() bool {
+	m := l.msg
+	return m != nil && m.Own && len(m.Confirm) > 0 && !m.confirmed()
 }

@@ -11,14 +11,26 @@ import (
 // maxMessageHistory caps the persisted (and in-memory) messages per source.
 const maxMessageHistory = 1000
 
+// Confirmation evidence fields named in message.Confirm.
+const (
+	confirmObs     = "obs"
+	confirmReps    = "reps"
+	confirmAcked   = "acked"
+	confirmReplied = "replied"
+)
+
 // message is one chat line, also the persisted JSON record. Every field is
-// flat in the JSON object and declared alphabetically (acked, hops, message,
-// obs, own, queued, reps, scope, sender, timestamp), so the marshaled JSON has
-// a stable sorted key order for external tools. Optional fields are omitted
-// when zero/false/nil.
+// flat in the JSON object and declared alphabetically (acked, confirm, hops,
+// message, obs, own, queued, replied, reps, scope, sender, timestamp), so the
+// marshaled JSON has a stable sorted key order for external tools. Optional
+// fields are omitted when zero/false/nil.
 type message struct {
 	// Acked marks our DM was ACKed.
 	Acked bool `json:"acked,omitempty"`
+	// Confirm lists the message fields that confirm this own send: any one
+	// becoming true or non-zero clears the pending dim. Empty when no
+	// confirmation is possible (CLI commands, local requests, incoming lines).
+	Confirm []string `json:"confirm,omitempty"`
 	// Hops is nil when this radio never heard the packet (MQTT-only), and a
 	// pointer because 0 (heard directly) is meaningful.
 	Hops *int `json:"hops,omitempty"`
@@ -33,6 +45,8 @@ type message struct {
 	// offline queue when mssi connected (read during the startup drain). Later
 	// drained messages arrived live.
 	Queued bool `json:"queued,omitempty"`
+	// Replied marks a request echo that got a matched reply.
+	Replied bool `json:"replied,omitempty"`
 	// Reps is the count of copies of our own channel message heard.
 	Reps int `json:"reps,omitempty"`
 	// Scope is the region label the message was sent/heard on, if any.
@@ -46,6 +60,32 @@ type message struct {
 }
 
 func (m *message) heard() bool { return m.Hops != nil }
+
+// confirmed reports whether any of the message's listed confirmation fields
+// has evidence.
+func (m *message) confirmed() bool {
+	for _, c := range m.Confirm {
+		switch c {
+		case confirmObs:
+			if m.Obs > 0 {
+				return true
+			}
+		case confirmReps:
+			if m.Reps > 0 {
+				return true
+			}
+		case confirmAcked:
+			if m.Acked {
+				return true
+			}
+		case confirmReplied:
+			if m.Replied {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 func (m *message) hops() int {
 	if m.Hops == nil {
@@ -209,43 +249,6 @@ func (a *App) forgetLine(l *line) {
 		if ln == l {
 			delete(a.pendingAck, k)
 		}
-	}
-}
-
-// dropPriorSend removes the most recent own message with the same text from a
-// slot when it shows no delivery evidence (no repeats, no observers, no ACK),
-// so an explicit resend replaces the abandoned attempt. The new echo is then
-// appended at the end, keeping other messages in order. For channels the old
-// packet key is remembered as discarded so late copies/observers cannot bring
-// it back.
-func (a *App) dropPriorSend(s *source, text string, t target, newKey chanKey) {
-	if s == nil {
-		return
-	}
-	for k := len(s.lines) - 1; k >= 0; k-- {
-		l := s.lines[k]
-		if l.msg == nil || !l.msg.Own || l.msg.Message != text {
-			continue
-		}
-		// Only the previous matching own message is considered: if it has
-		// evidence, keep it and treat the new send as a separate message.
-		if l.msg.Reps != 0 || l.msg.Obs != 0 || l.msg.Acked {
-			return
-		}
-		if t.kind == channelKind {
-			oldKey := chanKey{ch: t.chIdx, ts: l.msg.Timestamp, sender: l.msg.Sender, text: textKey(l.msg.Message)}
-			if oldKey != newKey {
-				if a.discarded == nil {
-					a.discarded = make(map[chanKey]bool)
-				}
-				a.discarded[oldKey] = true
-			}
-		}
-		a.forgetLine(l)
-		s.lines = append(s.lines[:k], s.lines[k+1:]...)
-		a.dirty = true
-		a.saveSourceMessages(s)
-		return
 	}
 }
 

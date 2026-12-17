@@ -97,7 +97,7 @@ func TestLoginDefaults(t *testing.T) {
 		app.link = link
 		app.contacts = []contact{{Name: "node", Pub: pub(2), Type: typ}}
 		app.slots[1].target = &target{kind: dmKind, name: "node", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
-		app.doLogin(app.slots[1], "")
+		app.doLogin(app.slots[1], "", nil)
 		return pws
 	}
 	if got := waitPw(t, fakeLogin(t, advTypeRepeater)); len(got) != 1 || got[0] != "" {
@@ -117,7 +117,7 @@ func TestLoginDefaults(t *testing.T) {
 	app.link = link
 	app.contacts = []contact{{Name: "node", Pub: pub(2), Type: advTypeRepeater}}
 	app.slots[1].target = &target{kind: dmKind, name: "node", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
-	app.doLogin(app.slots[1], "sesam")
+	app.doLogin(app.slots[1], "sesam", nil)
 	if got := waitPw(t, pws); len(got) != 1 || got[0] != "sesam" {
 		t.Fatalf("explicit password = %q", got)
 	}
@@ -222,7 +222,7 @@ func TestLoginOnlyRepeatersRooms(t *testing.T) {
 	app.link = link
 	app.contacts = []contact{{Name: "chat", Pub: pub(3), Type: advTypeChat}}
 	app.slots[1].target = &target{kind: dmKind, name: "chat", prefix: [6]byte{3, 3, 3, 3, 3, 3}}
-	app.doLogin(app.slots[1], "")
+	app.doLogin(app.slots[1], "", nil)
 	select {
 	case p := <-pws:
 		t.Fatalf("companion login sent: %q", p)
@@ -273,6 +273,148 @@ func TestRequestEchoGoesToSlot(t *testing.T) {
 	app.submit()
 	if got := app.slots[1].texts(); !strings.HasSuffix(got[len(got)-1], " me !zz") {
 		t.Fatalf("unknown echo = %q", got[len(got)-1])
+	}
+}
+
+// TestRequestRepliesConfirmEchoes: request-mode echoes are marked for reply
+// confirmation, stay dim until a matching push arrives, and clear on reply.
+func TestRequestRepliesConfirmEchoes(t *testing.T) {
+	host, dev := net.Pipe()
+	t.Cleanup(func() { host.Close(); dev.Close() })
+	link := NewLink(host)
+	go link.Run()
+	cmds := fakeSentCompanion(t, dev)
+	app := testApp()
+	app.link = link
+	app.self = "me"
+	key := pub(9)
+	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
+	prefix := [6]byte{9, 9, 9, 9, 9, 9}
+	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: prefix}
+	app.slots[1].mode = modeRequest
+	app.cur = 1
+
+	waitCmd := func(what string) {
+		t.Helper()
+		select {
+		case <-cmds:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s: no command", what)
+		}
+		runUpdates(t, app)
+	}
+	send := func(text, what string) *line {
+		t.Helper()
+		before := len(app.slots[1].lines)
+		app.input = []rune(text)
+		app.curPos = len(app.input)
+		app.submit()
+		waitCmd(what)
+		if len(app.slots[1].lines) == before {
+			t.Fatalf("%s: no echo line", what)
+		}
+		return app.slots[1].lines[before]
+	}
+	checkPending := func(l *line, what string) {
+		t.Helper()
+		if l.msg == nil || strings.Join(l.msg.Confirm, ",") != confirmReplied {
+			t.Fatalf("%s: confirm = %v, want %q", what, l.msg, confirmReplied)
+		}
+		if l.msg.Replied || !l.unconfirmed() {
+			t.Fatalf("%s: must start dim/unreplied", what)
+		}
+	}
+	checkReplied := func(l *line, what string) {
+		t.Helper()
+		if !l.msg.Replied || l.unconfirmed() {
+			t.Fatalf("%s: must clear dim on reply", what)
+		}
+	}
+
+	// Status reply by contact prefix.
+	status := send("s", "status")
+	checkPending(status, "status")
+	app.handlePush(companion.Response{
+		Code: companion.PushStatusResponse,
+		Data: companion.PushStatusResp{PubKeyPrefix: prefix, StatusData: []byte{1, 2, 3}},
+	})
+	checkReplied(status, "status")
+
+	// Telemetry reply by contact prefix.
+	telemetry := send("t", "telemetry")
+	checkPending(telemetry, "telemetry")
+	app.handlePush(companion.Response{
+		Code: companion.PushTelemetryResponse,
+		Data: companion.PushTelemetryResp{PubKeyPrefix: prefix, LPPData: []byte{1, 0xff, 0}},
+	})
+	checkReplied(telemetry, "telemetry")
+
+	// Login reply by contact prefix.
+	login := send("l", "login")
+	checkPending(login, "login")
+	app.handlePush(companion.Response{
+		Code: companion.PushLoginSuccess,
+		Data: companion.PushLoginSuccessResponse{PubKeyPrefix: prefix, HasServerInfo: true},
+	})
+	checkReplied(login, "login")
+
+	// Binary request reply by tag.
+	acl := send("a", "acl")
+	checkPending(acl, "acl")
+	binaryTag := binary.LittleEndian.Uint32([]byte{0x78, 0x56, 0x34, 0x12})
+	app.handlePush(companion.Response{
+		Code: companion.PushBinaryResponse,
+		Data: companion.PushBinaryResp{Tag: binaryTag, ResponseData: []byte{1, 2, 3}},
+	})
+	checkReplied(acl, "acl")
+
+	// Anon request reply by tag.
+	owner := send("o", "owner")
+	checkPending(owner, "owner")
+	anonTag := binary.LittleEndian.Uint32([]byte{0xef, 0xcd, 0xab, 0x89})
+	app.handlePush(companion.Response{
+		Code: companion.PushBinaryResponse,
+		Data: companion.PushBinaryResp{Tag: anonTag, ResponseData: []byte{1, 2, 3}},
+	})
+	checkReplied(owner, "owner")
+
+	// Path discovery reply by contact prefix.
+	discover := send("d", "discover")
+	checkPending(discover, "discover")
+	app.handlePush(companion.Response{
+		Code: companion.PushPathDiscoveryResponse,
+		Data: companion.PushPathDiscoveryResp{
+			PubKeyPrefix: prefix,
+			OutPathLen:   meshcore.MakePathLen(1, 0),
+			InPathLen:    meshcore.MakePathLen(1, 0),
+		},
+	})
+	checkReplied(discover, "discover")
+}
+
+// TestLocalRequestsNotConfirmable: local/no-air requests and refused requests
+// have no confirm list and are never dimmed.
+func TestLocalRequestsNotConfirmable(t *testing.T) {
+	app := testApp()
+	app.self = "me"
+	app.contacts = []contact{
+		{Name: "rpt", Pub: pub(9), Type: advTypeRepeater},
+		{Name: "chat", Pub: pub(3), Type: advTypeChat},
+	}
+	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	app.slots[1].mode = modeRequest
+	app.cur = 1
+
+	app.runRequest(1, "i")
+	if l := app.slots[1].lines[0]; len(l.msg.Confirm) != 0 || l.unconfirmed() {
+		t.Fatalf("!info must not carry confirm: %+v", l.msg)
+	}
+
+	app.slots[1].lines = nil
+	app.slots[1].target = &target{kind: dmKind, name: "chat", prefix: [6]byte{3, 3, 3, 3, 3, 3}}
+	app.runRequest(1, "l")
+	if l := app.slots[1].lines[0]; len(l.msg.Confirm) != 0 || l.unconfirmed() {
+		t.Fatalf("refused login must not carry confirm: %+v", l.msg)
 	}
 }
 

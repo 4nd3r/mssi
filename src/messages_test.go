@@ -71,6 +71,73 @@ func TestMessagesRoundTrip(t *testing.T) {
 	}
 }
 
+// TestMessageConfirmFieldPersists: plain DM chat own lines store the evidence
+// fields that can confirm them so they stay dim after reload; request echoes
+// without a confirmation path omit the list.
+func TestMessageConfirmFieldPersists(t *testing.T) {
+	app, src := stateApp(t)
+	app.slots[1].target = &target{kind: dmKind, name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.addMsg(1, &message{
+		Timestamp: 1700000000, Sender: "me", Message: "hi", Own: true,
+		Confirm: []string{confirmAcked},
+	})
+	app.addMsg(1, &message{Timestamp: 1700000001, Sender: "me", Message: "!status", Own: true})
+	raw, err := os.ReadFile(app.dirs.stateFile(app.devKey, "messages", src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `{"confirm":["acked"],"message":"hi"`) {
+		t.Fatalf("history JSON lacks sorted confirm field: %s", raw)
+	}
+	if strings.Contains(string(raw), `"confirm":["acked"],"message":"!status"`) {
+		t.Fatalf("request echo must not carry an ACK expectation: %s", raw)
+	}
+	got := reloadState(t, app, src)
+	if !got.slots[1].lines[0].unconfirmed() {
+		t.Fatal("plain DM chat must still be unconfirmed after reload")
+	}
+	if got.slots[1].lines[1].unconfirmed() {
+		t.Fatal("request echo must not be unconfirmed after reload")
+	}
+}
+
+// TestConfirmEvidenceAny: any listed confirmation field clears unconfirmed.
+func TestConfirmEvidenceAny(t *testing.T) {
+	line := func(m *message) *line { return &line{msg: m} }
+	ch := &message{Own: true, Confirm: []string{confirmObs, confirmReps}}
+	if !line(ch).unconfirmed() {
+		t.Fatal("channel send with no evidence must be unconfirmed")
+	}
+	ch.Obs = 1
+	if line(ch).unconfirmed() {
+		t.Fatal("observer evidence must confirm channel send")
+	}
+	ch.Obs, ch.Reps = 0, 1
+	if line(ch).unconfirmed() {
+		t.Fatal("repeat evidence must confirm channel send")
+	}
+	ack := &message{Own: true, Confirm: []string{confirmAcked}}
+	if !line(ack).unconfirmed() {
+		t.Fatal("unacked DM chat must be unconfirmed")
+	}
+	ack.Acked = true
+	if line(ack).unconfirmed() {
+		t.Fatal("ACK must confirm DM chat")
+	}
+	reply := &message{Own: true, Confirm: []string{confirmReplied}}
+	if !line(reply).unconfirmed() {
+		t.Fatal("unreplied request must be unconfirmed")
+	}
+	reply.Replied = true
+	if line(reply).unconfirmed() {
+		t.Fatal("reply must confirm request")
+	}
+	none := &message{Own: true}
+	if line(none).unconfirmed() {
+		t.Fatal("empty confirm list must never dim")
+	}
+}
+
 func TestMessageMetaUpdatesPersist(t *testing.T) {
 	app, src := stateApp(t)
 	l := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "hi bob"})
@@ -164,6 +231,7 @@ func TestMessageJSONSchema(t *testing.T) {
 		Sender:    "bob",
 		Message:   "hi there",
 		Hops:      hp(0), Reps: 2, Obs: 3, Acked: true, Scope: "#tartu", Queued: true, Own: true,
+		Confirm: []string{confirmAcked}, Replied: true,
 	})
 	app.addMsg(1, &message{Timestamp: 1700000005, Sender: "carol", Message: "broker only"})
 
@@ -185,10 +253,10 @@ func TestMessageJSONSchema(t *testing.T) {
 	}
 	if first["scope"] != "#tartu" || first["hops"] != float64(0) ||
 		first["reps"] != float64(2) || first["obs"] != float64(3) || first["acked"] != true ||
-		first["queued"] != true || first["own"] != true {
+		first["queued"] != true || first["own"] != true || first["replied"] != true {
 		t.Fatalf("fields = %+v", first)
 	}
-	wantJSON := `{"acked":true,"hops":0,"message":"hi there","obs":3,"own":true,"queued":true,"reps":2,"scope":"#tartu","sender":"bob","timestamp":1700000000}`
+	wantJSON := `{"acked":true,"confirm":["acked"],"hops":0,"message":"hi there","obs":3,"own":true,"queued":true,"replied":true,"reps":2,"scope":"#tartu","sender":"bob","timestamp":1700000000}`
 	if !strings.Contains(string(raw), wantJSON) {
 		t.Fatalf("object JSON = %s, want keys sorted: %s", raw, wantJSON)
 	}

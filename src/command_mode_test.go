@@ -132,6 +132,45 @@ func TestDMSendTxtType(t *testing.T) {
 	}
 }
 
+// Own channel chat expects obs/reps evidence, plain DM chat expects acked, and
+// CLI commands have no confirmation path.
+func TestSendMarksConfirmExpectation(t *testing.T) {
+	app, cmds := scopeTestApp(t)
+	app.self = "me"
+	app.contacts = []contact{{Name: "chat", Pub: pub(5), Type: advTypeChat}}
+	app.slots[1].target = &target{kind: dmKind, name: "chat", prefix: [6]byte{5, 5, 5, 5, 5, 5}}
+	app.cur = 1
+
+	app.send(1, "hi")
+	waitCommands(t, cmds, 1)
+	drainPost(t, app)
+	last := app.slots[1].lines[len(app.slots[1].lines)-1]
+	if got := strings.Join(last.msg.Confirm, ","); got != confirmAcked {
+		t.Fatalf("plain chat confirm = %q, want %q", got, confirmAcked)
+	}
+
+	app.slots[1].mode = modeCLI
+	before := len(cmds())
+	app.send(1, "status")
+	waitCommands(t, cmds, before+1)
+	drainPost(t, app)
+	last = app.slots[1].lines[len(app.slots[1].lines)-1]
+	if len(last.msg.Confirm) != 0 {
+		t.Fatalf("CLI command confirm = %v, want empty", last.msg.Confirm)
+	}
+
+	app.slots[1].mode = modeChat
+	app.slots[1].target = &target{kind: channelKind, name: "Public", chIdx: 0}
+	before = len(cmds())
+	app.send(1, "hello")
+	waitCommands(t, cmds, before+3) // set scope, send, clear scope
+	drainPost(t, app)
+	last = app.slots[1].lines[len(app.slots[1].lines)-1]
+	if got := strings.Join(last.msg.Confirm, ","); got != confirmObs+","+confirmReps {
+		t.Fatalf("channel confirm = %q, want %s,%s", got, confirmObs, confirmReps)
+	}
+}
+
 // The controller mode is visible in the prompt as "# " instead of "> ".
 func TestPromptCommandModeSuffix(t *testing.T) {
 	app := testApp()

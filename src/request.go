@@ -36,12 +36,71 @@ var requestVerbs = []requestVerb{
 	{"p", "path"},
 }
 
-// pendingRequest remembers which contact slot and label a binary/anon request
-// tag belongs to, so PUSH_CODE_BINARY_RESPONSE can be labelled and routed.
+// pendingRequest remembers which contact slot, label and echo line a
+// binary/anon request tag belongs to, so PUSH_CODE_BINARY_RESPONSE can be
+// labelled, routed and confirmed.
 type pendingRequest struct {
 	prefix [6]byte
 	label  string
 	offset uint16 // request-specific offset (neighbours)
+	line   *line
+}
+
+// Reply kinds matched by contact prefix instead of a tag.
+const (
+	replyLogin     = "login"
+	replyStatus    = "status"
+	replyTelemetry = "telemetry"
+	replyDiscovery = "discovery"
+)
+
+// pendingReplyKey identifies a prefix-correlated reply waiter.
+type pendingReplyKey struct {
+	prefix [6]byte
+	kind   string
+}
+
+// trackRequest marks a request echo as awaiting a matched reply.
+func (a *App) trackRequest(l *line) {
+	if l == nil || l.msg == nil || len(l.msg.Confirm) > 0 {
+		return
+	}
+	l.msg.Confirm = []string{confirmReplied}
+	a.saveSourceMessages(l.owner)
+	a.dirty = true
+}
+
+// awaitReply registers a request echo for a reply matched by prefix and kind.
+func (a *App) awaitReply(prefix [6]byte, kind string, l *line) {
+	if l == nil {
+		return
+	}
+	a.trackRequest(l)
+	if a.pendingReplies == nil {
+		a.pendingReplies = make(map[pendingReplyKey]*line)
+	}
+	a.pendingReplies[pendingReplyKey{prefix: prefix, kind: kind}] = l
+}
+
+// replyReceived marks the waiting request echo replied and clears its dim.
+func (a *App) replyReceived(prefix [6]byte, kind string) {
+	key := pendingReplyKey{prefix: prefix, kind: kind}
+	l, ok := a.pendingReplies[key]
+	if !ok {
+		return
+	}
+	delete(a.pendingReplies, key)
+	a.markReplied(l)
+}
+
+// markReplied marks a request echo as having received a matched reply.
+func (a *App) markReplied(l *line) {
+	if l == nil || l.msg == nil || l.msg.Replied {
+		return
+	}
+	l.msg.Replied = true
+	a.saveSourceMessages(l.owner)
+	a.dirty = true
 }
 
 // findRequestVerb matches a request-mode token: the one-letter key or the full
@@ -77,18 +136,18 @@ func (a *App) runRequest(i int, text string) {
 	if arg != "" {
 		echo += " " + arg // arguments (e.g. login password) are logged as typed
 	}
-	a.addSlotMessage(i, a.self, echo, true)
+	l := a.addSlotMessage(i, a.self, echo, true)
 	switch v.letter {
 	case "l":
-		a.doLogin(a.slots[i], arg)
+		a.doLogin(a.slots[i], arg, l)
 	case "x":
 		a.doLogout(a.slots[i])
 	case "s":
-		a.doStatus(a.slots[i])
+		a.doStatus(a.slots[i], l)
 	case "t":
-		a.doTelemetry(a.slots[i])
+		a.doTelemetry(a.slots[i], l)
 	case "a":
-		a.doBinaryReq(a.slots[i], "acl", meshcore.BuildRequest(meshcore.ReqTypeGetAccessList, [4]byte{}), 0)
+		a.doBinaryReq(a.slots[i], "acl", meshcore.BuildRequest(meshcore.ReqTypeGetAccessList, [4]byte{}), 0, l)
 	case "i":
 		a.doInfo(a.slots[i])
 	case "n":
@@ -102,19 +161,19 @@ func (a *App) runRequest(i int, text string) {
 			offset = uint16(v)
 		}
 		a.doBinaryReq(a.slots[i], "neighbours", meshcore.BuildNeighboursRequest(
-			meshcore.NeighboursRequest{Count: 255, Offset: offset, OrderBy: 0, PrefixLen: 6}, [4]byte{}), offset)
+			meshcore.NeighboursRequest{Count: 255, Offset: offset, OrderBy: 0, PrefixLen: 6}, [4]byte{}), offset, l)
 	case "r":
-		a.doAnonReq(a.slots[i], "regions", meshcore.AnonReqTypeRegions)
+		a.doAnonReq(a.slots[i], "regions", meshcore.AnonReqTypeRegions, l)
 	case "o":
-		a.doAnonReq(a.slots[i], "owner", meshcore.AnonReqTypeOwner)
+		a.doAnonReq(a.slots[i], "owner", meshcore.AnonReqTypeOwner, l)
 	case "c":
-		a.doAnonReq(a.slots[i], "clock", meshcore.AnonReqTypeBasic)
+		a.doAnonReq(a.slots[i], "clock", meshcore.AnonReqTypeBasic, l)
 	case "m":
-		a.doMMA(a.slots[i], arg)
+		a.doMMA(a.slots[i], arg, l)
 	case "d":
-		a.doDiscover(a.slots[i])
+		a.doDiscover(a.slots[i], l)
 	case "p":
-		a.doPath(a.slots[i], arg)
+		a.doPath(a.slots[i], arg, l)
 	}
 }
 
@@ -122,7 +181,7 @@ func (a *App) runRequest(i int, text string) {
 // the default guest password is used: "" for repeaters (their guest password is
 // empty), "hello" for room servers (the firmware default ROOM_PASSWORD). Any
 // other password must be passed explicitly.
-func (a *App) doLogin(s *slot, password string) {
+func (a *App) doLogin(s *slot, password string, l *line) {
 	t := s.target
 	if t == nil || t.kind != dmKind {
 		a.logWarn("ui", "login needs a contact slot")
@@ -146,6 +205,7 @@ func (a *App) doLogin(s *slot, password string) {
 		}
 	}
 	prefix := c.prefix6()
+	a.awaitReply(prefix, replyLogin, l)
 	go func() {
 		res, err := a.link.Request(
 			companion.SendLoginCommand{PublicKey: c.Pub, Password: pw}.ToBytes(),
@@ -186,12 +246,13 @@ func (a *App) requestContact(s *slot, what string) (contact, bool) {
 
 // doStatus asks the contact for its status/stats (CMD_SEND_STATUS_REQ). The
 // raw status bytes arrive later as PUSH_CODE_STATUS_RESPONSE.
-func (a *App) doStatus(s *slot) {
+func (a *App) doStatus(s *slot, l *line) {
 	c, ok := a.requestContact(s, "status")
 	if !ok {
 		return
 	}
 	prefix := c.prefix6()
+	a.awaitReply(prefix, replyStatus, l)
 	go func() {
 		res, err := a.link.Request(
 			companion.SendStatusReqCommand{PublicKey: c.Pub}.ToBytes(),
@@ -212,12 +273,13 @@ func (a *App) doStatus(s *slot) {
 
 // doTelemetry asks the contact for telemetry (CMD_SEND_TELEMETRY_REQ). The raw
 // LPP payload arrives later as PUSH_CODE_TELEMETRY_RESPONSE.
-func (a *App) doTelemetry(s *slot) {
+func (a *App) doTelemetry(s *slot, l *line) {
 	c, ok := a.requestContact(s, "telemetry")
 	if !ok {
 		return
 	}
 	prefix := c.prefix6()
+	a.awaitReply(prefix, replyTelemetry, l)
 	go func() {
 		res, err := a.link.Request(
 			companion.SendTelemetryReqCommand{PublicKey: c.Pub}.ToBytes(),
@@ -296,12 +358,13 @@ func (a *App) doInfo(s *slot) {
 // doBinaryReq sends a CMD_SEND_BINARY_REQ and remembers the tag from RESP_SENT
 // so the matching PUSH_CODE_BINARY_RESPONSE can be labelled and routed. offset
 // is kept for replies whose rows are numbered from it (neighbours).
-func (a *App) doBinaryReq(s *slot, label string, reqData []byte, offset uint16) {
+func (a *App) doBinaryReq(s *slot, label string, reqData []byte, offset uint16, l *line) {
 	c, ok := a.requestContact(s, label)
 	if !ok {
 		return
 	}
 	prefix := c.prefix6()
+	a.trackRequest(l)
 	go func() {
 		res, err := a.link.Request(
 			companion.SendBinaryReqCommand{PublicKey: c.Pub, RequestData: reqData}.ToBytes(),
@@ -319,13 +382,14 @@ func (a *App) doBinaryReq(s *slot, label string, reqData []byte, offset uint16) 
 			a.logDebug("mesh", "%s request sent to %s tag=%08x", label, a.contactName(prefix), tag)
 			if data, ok := a.earlyReqs[tag]; ok {
 				delete(a.earlyReqs, tag)
+				a.markReplied(l)
 				a.requestResultLines(prefix, a.formatBinaryReply(label, data, offset))
 				return
 			}
 			if a.pendingReqs == nil {
 				a.pendingReqs = make(map[uint32]pendingRequest)
 			}
-			a.pendingReqs[tag] = pendingRequest{prefix: prefix, label: label, offset: offset}
+			a.pendingReqs[tag] = pendingRequest{prefix: prefix, label: label, offset: offset, line: l}
 		})
 	}()
 }
@@ -359,7 +423,7 @@ func anonRequestData(c contact, reqType byte) ([]byte, error) {
 
 // doAnonReq sends a CMD_SEND_ANON_REQ (regions/owner/clock); the reply arrives
 // as PUSH_CODE_BINARY_RESPONSE matched by tag.
-func (a *App) doAnonReq(s *slot, label string, reqType byte) {
+func (a *App) doAnonReq(s *slot, label string, reqType byte, l *line) {
 	c, ok := a.requestContact(s, label)
 	if !ok {
 		return
@@ -370,6 +434,7 @@ func (a *App) doAnonReq(s *slot, label string, reqType byte) {
 		return
 	}
 	prefix := c.prefix6()
+	a.trackRequest(l)
 	go func() {
 		res, err := a.link.Request(
 			companion.SendAnonReqCommand{PublicKey: c.Pub, RequestData: data}.ToBytes(),
@@ -390,13 +455,14 @@ func (a *App) doAnonReq(s *slot, label string, reqType byte) {
 			a.logDebug("mesh", "%s request sent to %s tag=%08x", label, a.contactName(prefix), tag)
 			if data, ok := a.earlyReqs[tag]; ok {
 				delete(a.earlyReqs, tag)
+				a.markReplied(l)
 				a.requestResultLines(prefix, a.formatBinaryReply(label, data, 0))
 				return
 			}
 			if a.pendingReqs == nil {
 				a.pendingReqs = make(map[uint32]pendingRequest)
 			}
-			a.pendingReqs[tag] = pendingRequest{prefix: prefix, label: label}
+			a.pendingReqs[tag] = pendingRequest{prefix: prefix, label: label, line: l}
 		})
 	}()
 }
@@ -473,7 +539,7 @@ func (a *App) writeContactPath(c contact, pathLen byte, path []byte) error {
 //	p a        apply the cached advert path to the contact
 //	p 0        set known zero-hop path
 //	p a,b,...  set explicit hop path
-func (a *App) doPath(s *slot, arg string) {
+func (a *App) doPath(s *slot, arg string, l *line) {
 	c, ok := a.requestContact(s, "path")
 	if !ok {
 		return
@@ -488,6 +554,7 @@ func (a *App) doPath(s *slot, arg string) {
 			a.pathApply = make(map[[6]byte]bool)
 		}
 		a.pathApply[prefix] = true
+		a.awaitReply(prefix, replyDiscovery, l)
 		go func() {
 			_, err := a.link.Request(
 				companion.SendPathDiscoveryReqCommand{PublicKey: c.Pub}.ToBytes(),
@@ -601,7 +668,7 @@ func (a *App) setLocalPath(prefix [6]byte, pathLen byte, path []byte) {
 
 // doMMA asks a sensor for min/max/avg over a window; optional args are
 // from_secs and to_secs ago (defaults 3600 and 0).
-func (a *App) doMMA(s *slot, arg string) {
+func (a *App) doMMA(s *slot, arg string, l *line) {
 	var from, to uint32 = 3600, 0
 	fields := strings.Fields(arg)
 	if len(fields) > 0 {
@@ -621,18 +688,19 @@ func (a *App) doMMA(s *slot, arg string) {
 		to = uint32(v)
 	}
 	req := meshcore.BuildAvgMinMaxRequest(meshcore.AvgMinMaxRequest{StartSecsAgo: from, EndSecsAgo: to})
-	a.doBinaryReq(s, "mma", req, 0)
+	a.doBinaryReq(s, "mma", req, 0, l)
 }
 
 // doDiscover sends a CMD_SEND_PATH_DISCOVERY_REQ; the reply is
 // PUSH_CODE_PATH_DISCOVERY_RESPONSE with the out- and in-paths.
-func (a *App) doDiscover(s *slot) {
+func (a *App) doDiscover(s *slot, l *line) {
 	c, ok := a.requestContact(s, "discover")
 	if !ok {
 		return
 	}
 	prefix := c.prefix6()
 	delete(a.pathApply, prefix) // informative only: never apply the reply path
+	a.awaitReply(prefix, replyDiscovery, l)
 	go func() {
 		_, err := a.link.Request(
 			companion.SendPathDiscoveryReqCommand{PublicKey: c.Pub}.ToBytes(),
@@ -652,10 +720,12 @@ func (a *App) doDiscover(s *slot) {
 // loginSucceeded notes a LOGIN_SUCCESS push in the contact's slot as "login OK".
 // loginFailed notes the failure.
 func (a *App) loginSucceeded(prefix [6]byte) {
+	a.replyReceived(prefix, replyLogin)
 	a.requestResult(prefix, "login OK")
 }
 
 func (a *App) loginFailed(prefix [6]byte) {
+	a.replyReceived(prefix, replyLogin)
 	a.requestResult(prefix, "login failed")
 }
 
@@ -920,6 +990,7 @@ func formatPath(pathLen byte, path []byte) string {
 func (a *App) binaryResponse(c companion.PushBinaryResp) {
 	if p, ok := a.pendingReqs[c.Tag]; ok {
 		delete(a.pendingReqs, c.Tag)
+		a.markReplied(p.line)
 		a.requestResultLines(p.prefix, a.formatBinaryReply(p.label, c.ResponseData, p.offset))
 		return
 	}
