@@ -418,6 +418,8 @@ The control slot receives log lines for connection and background activity:
 ```
 INFO link connecting to /dev/ttyACM0
 INFO link connected
+INFO mesh board Heltec V3
+INFO mesh version v1.17.1 (Build: 15 Oct 2026)
 INFO mesh companion ES5KVLT 0001...FFFF   (name and full public key)
 INFO mesh 23 contacts
 INFO mesh 2 channels

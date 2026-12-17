@@ -175,16 +175,38 @@ func (a *App) Init() error {
 	a.self = strings.TrimSpace(self.Name)
 	a.devKey = hex.EncodeToString(self.PublicKey[:])
 	a.loadHistorySource(a.slots[0].source, a.devKey)
-	a.logInfo("mesh", "companion %s %s", a.self, strings.ToUpper(a.devKey))
 
 	maxCh := 8
+	var devInfo companion.DeviceInfoResponse
+	hasDevInfo := false
 	if res, e := a.link.Request(
 		companion.DeviceQueryCommand{AppTargetVersion: 3}.ToBytes(),
 		5*time.Second, companion.RespDeviceInfo, companion.RespErr); e == nil {
-		if d, ok := res.Resp.Data.(companion.DeviceInfoResponse); ok && d.MaxChannels > 0 {
-			maxCh = int(d.MaxChannels)
+		if d, ok := res.Resp.Data.(companion.DeviceInfoResponse); ok {
+			devInfo = d
+			hasDevInfo = true
+			if d.MaxChannels > 0 {
+				maxCh = int(d.MaxChannels)
+			}
 		}
 	}
+	board := a.companionCLI("board")
+	version := a.companionCLI("ver")
+	if hasDevInfo {
+		if board == "" {
+			board = strings.TrimSpace(devInfo.Model)
+		}
+		if version == "" {
+			version = strings.TrimSpace(devInfo.FirmwareVersionStr)
+		}
+	}
+	if board != "" {
+		a.logInfo("mesh", "board %s", board)
+	}
+	if version != "" {
+		a.logInfo("mesh", "version %s", version)
+	}
+	a.logInfo("mesh", "companion %s %s", a.self, strings.ToUpper(a.devKey))
 
 	contacts, err := a.fetchContacts()
 	if err != nil {
@@ -404,6 +426,22 @@ func (a *App) send(i int, text string) {
 			}
 		})
 	}()
+}
+
+// companionCLI runs one companion CLI command during startup and returns its
+// trimmed reply, or "" when the companion does not support or rejects it.
+func (a *App) companionCLI(command string) string {
+	res, err := a.link.Request(
+		companion.RunCLICommand{Command: command}.ToBytes(),
+		5*time.Second, companion.RespCLIReply, companion.RespErr)
+	if err != nil {
+		return ""
+	}
+	r, ok := res.Resp.Data.(companion.CLIReplyResponse)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(r.Text)
 }
 
 // runCLI sends one control-slot line from "# " mode to the companion's own CLI

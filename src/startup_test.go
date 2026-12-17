@@ -46,7 +46,17 @@ func fakeStartupCompanion(t *testing.T, dev net.Conn, rejectClock bool) chan uin
 						companion.SelfInfoResponse{Name: "fakedev", PublicKey: pub(9), MaxTxPower: 22}.ToBytes()))
 				case companion.CmdDeviceQuery:
 					dev.Write(mustFrame(companion.FrameTypeIncoming,
-						companion.DeviceInfoResponse{MaxChannels: 2}.ToBytes()))
+						companion.DeviceInfoResponse{FirmwareVersion: 13, MaxChannels: 2, Model: "Short Board", FirmwareVersionStr: "shortfw"}.ToBytes()))
+				case companion.CmdRunCLICommand:
+					var reply string
+					switch strings.TrimSpace(string(f.Data[1:])) {
+					case "board":
+						reply = "Test Board 9.9 secure build=companion"
+					case "ver":
+						reply = "TestFirmware 9.9.9 (Build: 01/01/2026)\n"
+					}
+					dev.Write(mustFrame(companion.FrameTypeIncoming,
+						append([]byte{companion.RespCLIReply}, reply...)))
 				case companion.CmdGetContacts:
 					dev.Write(mustFrame(companion.FrameTypeIncoming,
 						companion.ContactsStartResponse{Count: 1, HasCount: true}.ToBytes()))
@@ -134,6 +144,8 @@ func TestInitStartup(t *testing.T) {
 
 	logged := strings.Join(app.slots[0].texts(), "\n")
 	for _, want := range []string{
+		"INFO mesh board Test Board 9.9 secure build=companion",
+		"INFO mesh version TestFirmware 9.9.9 (Build: 01/01/2026)",
 		"INFO mesh companion fakedev",
 		"clock synced",
 		"1 contact",
@@ -144,6 +156,12 @@ func TestInitStartup(t *testing.T) {
 		if !strings.Contains(logged, want) {
 			t.Errorf("startup log missing %q in:\n%s", want, logged)
 		}
+	}
+	if boards, copies := strings.Index(logged, "INFO mesh board"), strings.Index(logged, "INFO mesh companion"); boards < 0 || copies < 0 || boards > copies {
+		t.Errorf("board log must precede companion log:\n%s", logged)
+	}
+	if version, copies := strings.Index(logged, "INFO mesh version"), strings.Index(logged, "INFO mesh companion"); version < 0 || copies < 0 || version > copies {
+		t.Errorf("version log must precede companion log:\n%s", logged)
 	}
 	if app.debug {
 		t.Error("debug enabled without config")
