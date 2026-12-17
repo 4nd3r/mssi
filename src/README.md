@@ -294,7 +294,7 @@ stable sorted key order. Optional fields are omitted when zero/false/nil.
 | JSON field | meaning |
 |---|---|
 | `acked` | our DM was ACKed |
-| `confirm` | message fields that can confirm this own send; any one clears the unconfirmed dim: `["obs","reps"]` for channel chat, `["acked"]` for plain DM chat; omitted when no confirmation is possible |
+| `confirm` | message fields that can confirm this own send; any one clears the unconfirmed dim: `["obs","reps"]` for channel chat, `["acked"]` for plain DM chat, `["replied"]` for reply-capable request echoes; omitted when no confirmation is possible |
 | `hops` | flood hops heard. Absent = never heard (broker-only), `0` = heard directly |
 | `message` | message body text |
 | `obs` | distinct MQTT observers that published the message |
