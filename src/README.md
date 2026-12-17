@@ -138,7 +138,7 @@ keyboard order: number row `1`–`0`, then the QWERTY letter rows.
 
 | prefix | mode | sends | notes |
 |---|---|---|---|
-| `> ` | chat | `TXT_TYPE_PLAIN` | chat to companion or post to room. Firmware ACKs it, so `A` and path learning can follow |
+| `> ` | chat | `TXT_TYPE_PLAIN` | chat to companion or post to room. ACKed when the target accepts it (companion normally; room server only with a non-guest ACL role), so `A` and path learning can follow |
 | `# ` | command | `CLI_COMMAND` to companion, `CLI_DATA` to repeaters, rooms and sensors | CLI text is not ACKed |
 | `! ` | request | structured protocol requests | decoded replies arrive asynchronously |
 
@@ -285,7 +285,7 @@ names and keys from a directory listing. Files are `0600` and replaced
 atomically. Message JSON:
 
 ```json
-{"acked":true,"hops":2,"message":"hello","obs":4,"own":true,"queued":true,"reps":3,"scope":"#tartu","sender":"bob","timestamp":1700000000}
+{"acked":true,"confirm":["obs","reps"],"hops":2,"message":"hello","obs":4,"own":true,"queued":true,"replied":true,"reps":3,"scope":"#tartu","sender":"bob","timestamp":1700000000}
 ```
 
 All fields are flat and declared alphabetically, so marshaled JSON always has a
