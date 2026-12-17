@@ -51,12 +51,6 @@ type line struct {
 	text  string
 	owner *source // conversation that persists this line
 	msg   *message
-	// sender is the name column for a non-persisted data-slot line (request
-	// echo/reply, send error); chat lines use msg.Sender instead.
-	sender string
-	// chanLine is a channel chat line (not a DM line); a channel message this
-	// radio never heard is shown dimmed.
-	chanLine bool
 	// cmdEcho marks the control slot's echo of a typed command: its leading
 	// "> " or "# " is dimmed.
 	cmdEcho bool
@@ -74,16 +68,14 @@ type line struct {
 	idEnd      int
 	listMeta   string
 	listBright [][2]int
-	dimPrefix  int // if >0, this many leading bytes are dim
 }
 
-// lineSender is the name column of the line: the chat sender or, for
-// non-persisted slot lines, the stored name.
+// lineSender is the chat sender, or empty for non-message lines.
 func (l *line) lineSender() string {
 	if l.msg != nil {
 		return l.msg.Sender
 	}
-	return l.sender
+	return ""
 }
 
 // metaParts is the right-aligned message meta ("A 2h 3r 4o #scope") plus the

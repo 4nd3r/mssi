@@ -271,9 +271,6 @@ func TestIncomingObserverMetaDim(t *testing.T) {
 		Scope: "#ee", Obs: 2,
 	}
 	l := app.addMsg(1, m)
-	if !l.chanLine {
-		t.Fatal("channel line not marked as such")
-	}
 	app.render()
 	if got := rows(scr)[0]; !strings.HasPrefix(got, messageText(m)) {
 		t.Fatalf("row = %q", got)

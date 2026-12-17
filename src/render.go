@@ -478,9 +478,6 @@ func lineClusters(l *line) []cluster {
 			mark{0, l.levelEnd, toneLight},
 			mark{l.levelEnd + 1, l.moduleEnd, toneDark})
 	}
-	if l.dimPrefix > 0 && len(l.text) >= l.dimPrefix {
-		marks = append(marks, mark{0, l.dimPrefix, toneDark})
-	}
 	if l.listRow && l.idEnd > l.idStart && len(l.text) >= l.idEnd {
 		// "<letter> <identifier> <name>" with right-aligned tail: the
 		// identifier is dim; the type letter and name stay normal (meta draws

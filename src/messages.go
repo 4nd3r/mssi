@@ -178,9 +178,6 @@ func (a *App) addMsgSrc(src *source, m *message) *line {
 	}
 	oldRows := a.lineRows(l)
 	l.msg = m
-	if t := src.target; t != nil && t.kind == channelKind {
-		l.chanLine = true
-	}
 	a.adjustScrolledLineFor(src, l, oldRows)
 	a.trimSourceMessages(src)
 	a.saveSourceMessages(src)
@@ -293,8 +290,7 @@ func (a *App) loadSourceMessages(s *source) {
 		msgs = msgs[len(msgs)-maxMessageHistory:]
 		a.noteStateErr(writeMessages(a.dirs.stateFile(a.devKey, "messages", s.histSource), msgs))
 	}
-	channel := s.target != nil && s.target.kind == channelKind
 	for _, m := range msgs {
-		s.lines = append(s.lines, &line{text: messageText(m), msg: m, owner: s, chanLine: channel})
+		s.lines = append(s.lines, &line{text: messageText(m), msg: m, owner: s})
 	}
 }
