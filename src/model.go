@@ -224,6 +224,7 @@ type App struct {
 
 	sentChan       map[chanKey]*line         // our own channel sends, by channel and timestamp
 	pendingReqs    map[uint32]pendingRequest // binary/anon requests by RESP_SENT tag
+	pendingReqSeq  uint64                    // insertion sequence for pendingReqs eviction
 	earlyReqs      map[uint32][]byte         // binary replies that beat tag registration
 	pathApply      map[[6]byte]bool          // bare "path" discovery: apply reply path
 	pendingReplies map[pendingReplyKey]*line // prefix-correlated replies (login/status/telemetry/discovery)

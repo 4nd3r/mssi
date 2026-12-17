@@ -496,6 +496,37 @@ func TestForgetLineCleansRequestWaiters(t *testing.T) {
 	}
 }
 
+// TestPendingRequestCapEvictsOldest: tag-correlated waiters stay bounded and
+// evict the oldest entry first.
+func TestPendingRequestCapEvictsOldest(t *testing.T) {
+	app := testApp()
+	total := maxPendingReqs + 5
+	for i := 0; i < total; i++ {
+		app.trackPendingRequest(uint32(i+1), pendingRequest{label: "r"})
+	}
+	if len(app.pendingReqs) != maxPendingReqs {
+		t.Fatalf("pendingReqs = %d, want cap %d", len(app.pendingReqs), maxPendingReqs)
+	}
+	for i := 1; i <= 5; i++ {
+		if _, ok := app.pendingReqs[uint32(i)]; ok {
+			t.Fatalf("oldest tag %d was not evicted", i)
+		}
+	}
+	for _, tag := range []uint32{6, uint32(total)} {
+		if _, ok := app.pendingReqs[tag]; !ok {
+			t.Fatalf("tag %d missing from pendingReqs", tag)
+		}
+	}
+	// A new waiter still takes effect and evicts the next oldest.
+	app.trackPendingRequest(9999, pendingRequest{label: "r"})
+	if _, ok := app.pendingReqs[6]; ok {
+		t.Fatal("tag 6 should have been evicted next")
+	}
+	if req, ok := app.pendingReqs[9999]; !ok || req.seq != app.pendingReqSeq {
+		t.Fatalf("new waiter = %+v (ok=%v), want seq %d", req, ok, app.pendingReqSeq)
+	}
+}
+
 // TestLocalRequestsNotConfirmable: local/no-air requests and refused requests
 // have no confirm list and are never dimmed.
 func TestLocalRequestsNotConfirmable(t *testing.T) {

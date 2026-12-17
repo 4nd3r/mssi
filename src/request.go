@@ -36,6 +36,11 @@ var requestVerbs = []requestVerb{
 	{"p", "path"},
 }
 
+// maxPendingReqs caps outstanding tag-correlated requests so unanswered sends
+// cannot grow pendingReqs without limit. The oldest waiter is evicted first;
+// its echo stays dimmed/unconfirmed.
+const maxPendingReqs = 256
+
 // pendingRequest remembers which contact slot, label and echo line a
 // binary/anon request tag belongs to, so PUSH_CODE_BINARY_RESPONSE can be
 // labelled, routed and confirmed.
@@ -44,6 +49,29 @@ type pendingRequest struct {
 	label  string
 	offset uint16 // request-specific offset (neighbours)
 	line   *line
+	seq    uint64 // insertion order for oldest-eviction
+}
+
+// trackPendingRequest registers a tagged request waiter, evicting the oldest
+// one when the cap is reached.
+func (a *App) trackPendingRequest(tag uint32, req pendingRequest) {
+	if a.pendingReqs == nil {
+		a.pendingReqs = make(map[uint32]pendingRequest)
+	}
+	a.pendingReqSeq++
+	req.seq = a.pendingReqSeq
+	for len(a.pendingReqs) >= maxPendingReqs {
+		var oldestTag uint32
+		var oldestSeq uint64
+		first := true
+		for t, p := range a.pendingReqs {
+			if first || p.seq < oldestSeq {
+				oldestTag, oldestSeq, first = t, p.seq, false
+			}
+		}
+		delete(a.pendingReqs, oldestTag)
+	}
+	a.pendingReqs[tag] = req
 }
 
 // Reply kinds matched by contact prefix instead of a tag.
@@ -411,10 +439,7 @@ func (a *App) doBinaryReq(s *slot, label string, reqData []byte, offset uint16, 
 				a.requestResultLines(prefix, a.formatBinaryReply(label, data, offset))
 				return
 			}
-			if a.pendingReqs == nil {
-				a.pendingReqs = make(map[uint32]pendingRequest)
-			}
-			a.pendingReqs[tag] = pendingRequest{prefix: prefix, label: label, offset: offset, line: l}
+			a.trackPendingRequest(tag, pendingRequest{prefix: prefix, label: label, offset: offset, line: l})
 		})
 	}()
 }
@@ -485,10 +510,7 @@ func (a *App) doAnonReq(s *slot, label string, reqType byte, l *line) {
 				a.requestResultLines(prefix, a.formatBinaryReply(label, data, 0))
 				return
 			}
-			if a.pendingReqs == nil {
-				a.pendingReqs = make(map[uint32]pendingRequest)
-			}
-			a.pendingReqs[tag] = pendingRequest{prefix: prefix, label: label, line: l}
+			a.trackPendingRequest(tag, pendingRequest{prefix: prefix, label: label, line: l})
 		})
 	}()
 }
