@@ -17,7 +17,7 @@ simplify talking to multiple nodes and channels, and stop keeping a network
 analyzer open all the time just to see whether my packets made it onto the air.
 
 And here is the result:
-![](screenshot.png)
+![](screenshot.jpg)
 
 I haven't read a single line of the generated code, and I plan to keep it that
 way. I'm interested in whether the thing works for me, not in grading the
