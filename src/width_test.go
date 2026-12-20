@@ -238,3 +238,14 @@ func TestWrapLineLongWord(t *testing.T) {
 		t.Fatalf("body lost characters: %d", strings.Count(got.String(), "a"))
 	}
 }
+
+func TestWrapDoesNotAddTrailingEmptyRow(t *testing.T) {
+	rows := wrapText("abc ", 3)
+	if len(rows) != 1 || rows[0] != "abc" {
+		t.Fatalf("wrapText = %q, want one row [abc]", rows)
+	}
+	cs := wrapLine(&line{text: "abc "}, 3)
+	if len(cs) != 1 || cs[0].text() != "abc" {
+		t.Fatalf("wrapLine = %v, want one row", cs)
+	}
+}

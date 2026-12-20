@@ -437,7 +437,7 @@ func wrapHang(cs []cluster, firstW, contW, indent int) [][]cluster {
 			cs = cs[1:]
 		}
 		if len(cs) == 0 {
-			return append(out, nil)
+			return out
 		}
 	}
 }
@@ -610,7 +610,7 @@ func wrapClusters(cs []cluster, width int) [][]cluster {
 			cs = cs[1:]
 		}
 		if len(cs) == 0 {
-			return append(out, nil)
+			return out
 		}
 	}
 }
