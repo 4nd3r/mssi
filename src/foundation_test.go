@@ -313,3 +313,26 @@ func TestPruneMetaAndObserversUseLocalTime(t *testing.T) {
 		t.Fatal("expired local observer set was not pruned")
 	}
 }
+
+func TestLinkTimeoutMarksDead(t *testing.T) {
+	host, dev := net.Pipe()
+	defer dev.Close()
+	link := NewLink(host)
+	go link.Run()
+	t.Cleanup(func() { _ = link.Close() })
+	go func() {
+		buf := make([]byte, 256)
+		_, _ = dev.Read(buf) // read command, never reply
+	}()
+	if _, err := link.Request([]byte{companion.CmdGetContacts}, 20*time.Millisecond, companion.RespOk); err == nil || !isTimeoutError(err) {
+		t.Fatalf("timeout error = %v, want timeout", err)
+	}
+	select {
+	case <-link.Done:
+	default:
+		t.Fatal("link Done not closed after timeout")
+	}
+	if _, err := link.Request([]byte{companion.CmdGetContacts}, 20*time.Millisecond, companion.RespOk); err == nil {
+		t.Fatal("request after timeout was accepted on desynchronized link")
+	}
+}

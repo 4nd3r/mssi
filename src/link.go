@@ -207,7 +207,9 @@ func (l *Link) Request(payload []byte, timeout time.Duration, accept ...byte) (r
 		}
 		return r, nil
 	case <-timer.C:
-		return result{}, timeoutError{cmd: payload[0]}
+		te := timeoutError{cmd: payload[0]}
+		l.fail(te)
+		return result{}, te
 	case <-l.Done:
 		return result{}, errors.New("link closed")
 	}
@@ -290,7 +292,9 @@ func (l *Link) Collect(payload []byte, timeout time.Duration, terms []byte, acce
 			}
 			out = append(out, r)
 		case <-timer.C:
-			return out, timeoutError{cmd: payload[0]}
+			te := timeoutError{cmd: payload[0]}
+			l.fail(te)
+			return out, te
 		case <-l.Done:
 			return out, errors.New("link closed")
 		}
