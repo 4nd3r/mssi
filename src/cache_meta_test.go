@@ -16,22 +16,22 @@ func TestCacheMetaChannel(t *testing.T) {
 	path := meshcore.MakePathLen(1, 2)
 	app.channelMessageFrom(0, 1000, path, "bob: queued", true)
 	l := app.slots[1].lines[len(app.slots[1].lines)-1]
-	if !l.msg.Queue || l.meta() != "2h Q" {
-		t.Fatalf("cached meta = %q cache=%v, want \"2h C\"", l.meta(), l.msg.Queue)
+	if !l.msg.Queue || l.meta() != "Q" {
+		t.Fatalf("cached meta = %q cache=%v, want Q", l.meta(), l.msg.Queue)
 	}
 
 	app.channelMessageFrom(0, 2000, path, "bob: live", false)
 	l = app.slots[1].lines[len(app.slots[1].lines)-1]
-	if l.msg.Queue || l.meta() != "2h" {
-		t.Fatalf("live meta = %q cache=%v, want \"2h\"", l.meta(), l.msg.Queue)
+	if l.msg.Queue || l.meta() != "" {
+		t.Fatalf("live meta = %q cache=%v, want nothing", l.meta(), l.msg.Queue)
 	}
 
 	// A live line that later also comes out of the queue only counts as a
 	// consecutive duplicate; the duplicate's Q meta is ignored.
 	app.channelMessageFrom(0, 2000, path, "bob: live", true)
 	l = app.slots[1].lines[len(app.slots[1].lines)-1]
-	if l.msg.Queue || l.msg.Dup != 2 || l.meta() != "2x 2h" {
-		t.Fatalf("queue duplicate meta = %q cache=%v dup=%d, want 2x 2h without Q", l.meta(), l.msg.Queue, l.msg.Dup)
+	if l.msg.Queue || l.msg.Dup != 2 || l.meta() != "2x" {
+		t.Fatalf("queue duplicate meta = %q cache=%v dup=%d, want 2x without Q", l.meta(), l.msg.Queue, l.msg.Dup)
 	}
 
 	_ = entry

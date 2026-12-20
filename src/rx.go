@@ -34,13 +34,12 @@ func textKey(body string) string {
 }
 
 // chanRec is what the raw RX log taught us about one channel message: who
-// sent it, its scope label, and the shortest hop count seen across copies.
+// sent it, its scope label, and copies heard before its line was attached.
 type chanRec struct {
 	line     *line
-	skipMeta bool // duplicate key merged into an earlier line: observers only
+	skipMeta bool // duplicate key merged into an earlier line: observers/repeats only
 	scope    string
-	haveHops bool // hops is known
-	hops     int  // shortest hop count heard; 0 = direct
+	copies   int // RX-log copies awaiting a line to attach to
 }
 
 // chanRec returns the record for a message, creating it on demand.
@@ -54,6 +53,26 @@ func (a *App) chanRec(key chanKey) *chanRec {
 		a.chanMeta[key] = r
 	}
 	return r
+}
+
+// attachChanLine ties a message record to its line. Pending RX-log copies are
+// added to the line's repeat count; a merged duplicate skips scope updates.
+func (a *App) attachChanLine(rec *chanRec, l *line, merged bool) {
+	if rec == nil || l == nil || l.msg == nil {
+		return
+	}
+	if rec.line != l {
+		rec.line = l
+		rec.skipMeta = merged
+	} else if !merged {
+		rec.skipMeta = false
+	}
+	if rec.copies > 0 {
+		l.msg.Reps += rec.copies
+		rec.copies = 0
+		a.saveSourceMessages(l.owner)
+		a.dirty = true
+	}
 }
 
 // trackSent remembers the echoed line of our own channel message so that RX
@@ -194,8 +213,8 @@ func (a *App) groupRx(pkt *meshcore.Packet) {
 	}
 }
 
-// groupDecoded applies one decrypted copy of a channel message: repeats for
-// our own sends, scope and the shortest hop count for incoming ones.
+// groupDecoded applies one decrypted copy of a channel message: repeat counts
+// for our own and incoming messages, and scope for incoming ones.
 func (a *App) groupDecoded(chIdx int, m *meshcore.GroupTextPayload, pkt *meshcore.Packet) {
 	// Rebuild the text exactly as the firmware wrote it, then split it the same
 	// way delivered messages are split, so both paths agree on the sender.
@@ -227,14 +246,18 @@ func (a *App) groupDecoded(chIdx int, m *meshcore.GroupTextPayload, pkt *meshcor
 	if rec.scope == "" && a.scopes != nil {
 		rec.scope = a.scopes.scopeOf(pkt)
 	}
-	if pkt.IsRouteFlood() {
-		if h := int(pkt.PathHashCount()); !rec.haveHops || h < rec.hops {
-			rec.hops = h
-			rec.haveHops = true
-		}
+	var repeats int
+	if rec.line != nil && rec.line.msg != nil {
+		rec.line.msg.Reps++
+		repeats = rec.line.msg.Reps
+		a.saveSourceMessages(rec.line.owner)
+		a.dirty = true
+	} else {
+		rec.copies++
+		repeats = rec.copies
 	}
-	a.logDebug("rx", "copy channel=%s sender=%q ts=%d scope=%q hops=%s text=%q",
-		a.channelRef(chIdx), nick, m.Timestamp, rec.scope, hopsText(rec.haveHops, rec.hops), shortText(body))
+	a.logDebug("rx", "copy channel=%s sender=%q ts=%d scope=%q repeats=%d text=%q",
+		a.channelRef(chIdx), nick, m.Timestamp, rec.scope, repeats, shortText(body))
 	a.applyChanRec(rec)
 	a.pruneMeta()
 }
@@ -245,24 +268,16 @@ func (a *App) applyChanRec(rec *chanRec) {
 	if l == nil || l.msg == nil || rec.skipMeta {
 		return
 	}
-	changed := false
 	if rec.scope != "" && l.msg.Scope != rec.scope {
 		l.msg.Scope = rec.scope
-		changed = true
-	}
-	if rec.haveHops {
-		changed = l.msg.addHop(rec.hops) || changed
-	}
-	if changed {
 		a.saveSourceMessages(l.owner)
 		a.dirty = true
 		channel := "?"
 		if l.owner != nil && l.owner.target != nil && l.owner.target.kind == channelKind {
 			channel = a.channelRef(l.owner.target.chIdx)
 		}
-		a.logDebug("mesh", "meta channel=%s sender=%q ts=%d scope=%q hops=%s text=%q",
-			channel, l.msg.Sender, l.msg.Timestamp, rec.scope,
-			hopsText(rec.haveHops, rec.hops), shortText(l.msg.Message))
+		a.logDebug("mesh", "meta channel=%s sender=%q ts=%d scope=%q text=%q",
+			channel, l.msg.Sender, l.msg.Timestamp, rec.scope, shortText(l.msg.Message))
 	}
 }
 

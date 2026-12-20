@@ -98,7 +98,7 @@ func TestSendKeepsPriorOwnAttempts(t *testing.T) {
 	// after it, so the own line is no longer the last line in the slot.
 	oldLine := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "again",
 		Own: true, Scope: "#tartu", Confirm: []string{confirmObs, confirmReps}})
-	app.addMsg(1, &message{Timestamp: 200, Sender: "bob", Message: "middle", Hops: hp(1)})
+	app.addMsg(1, &message{Timestamp: 200, Sender: "bob", Message: "middle"})
 
 	app.send(1, "again")
 	waitCommands(t, cmds, 1)

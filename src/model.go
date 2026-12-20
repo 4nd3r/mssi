@@ -78,8 +78,8 @@ func (l *line) lineSender() string {
 	return ""
 }
 
-// metaParts is the right-aligned message meta ("2x A 2h 3r 4o #scope") plus
-// the bright byte ranges of a listing row's tail (F and slot key). Chat meta is
+// metaParts is the right-aligned message meta ("2x A 4o 3r #scope") plus the
+// bright byte ranges of a listing row's tail (F and slot key). Chat meta is
 // always drawn dim.
 func (l *line) metaParts() (text string, ranges [][2]int) {
 	if l.listRow && l.listMeta != "" {
@@ -107,14 +107,11 @@ func (l *line) metaParts() (text string, ranges [][2]int) {
 	if m.Ack {
 		add("A")
 	}
-	if m.Hops != nil {
-		add(strconv.Itoa(*m.Hops) + "h")
+	if m.Obs > 0 {
+		add(strconv.Itoa(m.Obs) + "o")
 	}
 	if m.Reps > 0 {
 		add(strconv.Itoa(m.Reps) + "r")
-	}
-	if m.Obs > 0 {
-		add(strconv.Itoa(m.Obs) + "o")
 	}
 	if m.Scope != "" {
 		add(m.Scope)

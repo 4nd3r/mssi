@@ -10,9 +10,6 @@ import (
 	"github.com/gdamore/tcell/v2"
 )
 
-// hp makes a hop pointer: 0 (heard directly) must survive JSON omitempty.
-func hp(h int) *int { return &h }
-
 func TestLineMeta(t *testing.T) {
 	cases := []struct {
 		l    line
@@ -23,26 +20,21 @@ func TestLineMeta(t *testing.T) {
 		{line{msg: &message{Reps: 3}}, "3r"},
 		{line{msg: &message{Ack: true}}, "A"},
 		{line{msg: &message{Queue: true}}, "Q"},
-		{line{msg: &message{Queue: true, Ack: true, Hops: hp(2), Scope: "#ee"}}, "A 2h #ee Q"},
+		{line{msg: &message{Queue: true, Ack: true, Scope: "#ee"}}, "A #ee Q"},
 		{line{msg: &message{Ack: true, Reps: 2}}, "A 2r"},
-		{line{msg: &message{Scope: "tartu", Hops: hp(2), Reps: 3}}, "2h 3r tartu"},
-		{line{msg: &message{Hops: hp(1)}}, "1h"},
-		{line{msg: &message{Ack: true}}, "A"},
-		{line{msg: &message{Queue: true}}, "Q"},
-		{line{msg: &message{Queue: true, Ack: true, Hops: hp(2), Scope: "#ee"}}, "A 2h #ee Q"},
-		{line{msg: &message{Hops: hp(0)}}, "0h"},
-		{line{msg: &message{}}, ""}, // MQTT-only: no hop count
+		{line{msg: &message{Scope: "tartu", Reps: 3}}, "3r tartu"},
+		{line{msg: &message{Obs: 2, Reps: 3}}, "2o 3r"},
 		{line{msg: &message{Scope: "#tartu", Obs: 2}}, "2o #tartu"},
 		// Own messages hide all meta until ACK, repeat or observer evidence.
 		{line{msg: &message{Own: true, Scope: "#tartu"}}, ""},
-		{line{msg: &message{Own: true, Hops: hp(2), Scope: "#tartu", Queue: true}}, ""},
+		{line{msg: &message{Own: true, Scope: "#tartu", Queue: true}}, ""},
 		{line{msg: &message{Own: true, Scope: "#tartu", Reps: 3}}, "3r #tartu"},
 		{line{msg: &message{Own: true, Scope: "#tartu", Obs: 2}}, "2o #tartu"},
 		{line{msg: &message{Own: true, Scope: "#tartu", Ack: true}}, "A #tartu"},
 		// Duplicates render leftmost and also reveal meta on own sends.
 		{line{msg: &message{Dup: 2}}, "2x"},
 		{line{msg: &message{Own: true, Dup: 2}}, "2x"},
-		{line{msg: &message{Dup: 2, Ack: true, Hops: hp(2), Reps: 3, Obs: 4, Scope: "#tartu", Queue: true}}, "2x A 2h 3r 4o #tartu Q"},
+		{line{msg: &message{Dup: 2, Ack: true, Reps: 3, Obs: 4, Scope: "#tartu", Queue: true}}, "2x A 4o 3r #tartu Q"},
 	}
 	for _, c := range cases {
 		if got := c.l.meta(); got != c.want {
@@ -53,14 +45,14 @@ func TestLineMeta(t *testing.T) {
 
 func TestWrapLineReservesRoomForMeta(t *testing.T) {
 	const width = 20
-	l := &line{text: "aaaa bbbb cccc dddd eeee ffff", msg: &message{Hops: hp(2), Reps: 12}}
+	l := &line{text: "aaaa bbbb cccc dddd eeee ffff", msg: &message{Obs: 2, Reps: 12}}
 	rows := wrapLine(l, width)
 	if len(rows) < 2 {
 		t.Fatalf("expected wrapping, got %v", rows)
 	}
 	for i, r := range rows {
 		if i == 0 {
-			if r.meta != "2h 12r" {
+			if r.meta != "2o 12r" {
 				t.Fatalf("first row meta = %q", r.meta)
 			}
 			if got := textWidth(r.text()) + textWidth(r.meta); got > width {
@@ -76,7 +68,7 @@ func TestWrapLineReservesRoomForMeta(t *testing.T) {
 }
 
 func TestWrapLineMetaDroppedWhenNoRoom(t *testing.T) {
-	rows := wrapLine(&line{text: "hello", msg: &message{Hops: hp(1)}}, 2)
+	rows := wrapLine(&line{text: "hello", msg: &message{Obs: 1}}, 2)
 	for _, r := range rows {
 		if r.meta != "" {
 			t.Fatalf("meta should be dropped on a narrow screen: %v", rows)
@@ -92,13 +84,13 @@ func TestRenderMetaRightAligned(t *testing.T) {
 	app := testApp()
 	app.scr = scr
 	app.slots[1].target = &target{kind: "channel", name: "Public"}
-	app.slots[1].lines = []*line{{text: "13:29:56 bob hello", msg: &message{Sender: "bob", Scope: "tartu", Hops: hp(2)}}}
+	app.slots[1].lines = []*line{{text: "13:29:56 bob hello", msg: &message{Sender: "bob", Scope: "tartu", Reps: 2}}}
 	app.cur = 1
 	app.render()
 
 	// The text is wrapped narrower to leave room for the meta on the last row.
 	r := rows(scr)
-	if !strings.HasPrefix(r[0], "13:29:56 bob hello") || !strings.HasSuffix(r[0], "2h tartu") {
+	if !strings.HasPrefix(r[0], "13:29:56 bob hello") || !strings.HasSuffix(r[0], "2r tartu") {
 		t.Fatalf("row 0 = %q, want the text with the meta right-aligned", r[0])
 	}
 	if textWidth(r[0]) != 30 {
@@ -170,7 +162,7 @@ func TestOwnChannelNoRepeatsNoMarker(t *testing.T) {
 	}
 }
 
-func TestIncomingScopeAndHopsLogFirst(t *testing.T) {
+func TestIncomingScopeAndCopyLogFirst(t *testing.T) {
 	app, psk, entry, _ := channelApp(t)
 	const ts = 2000
 	tartu := meshcore.NewRegion("#tartu")
@@ -180,34 +172,36 @@ func TestIncomingScopeAndHopsLogFirst(t *testing.T) {
 	app.channelMessage(0, ts, 0xFF, "bob: hi")
 	l := app.slots[1].lines[len(app.slots[1].lines)-1]
 
-	if l.msg.Scope != "#tartu" || l.msg.hops() != 3 {
-		t.Fatalf("scope/hops = %q/%d, want #tartu/3", l.msg.Scope, l.msg.hops())
+	if l.msg.Scope != "#tartu" || l.msg.Reps != 1 {
+		t.Fatalf("scope/reps = %q/%d, want #tartu/1", l.msg.Scope, l.msg.Reps)
 	}
-	if got := l.meta(); got != "3h #tartu" {
+	if got := l.meta(); got != "1r #tartu" {
 		t.Fatalf("meta = %q", got)
 	}
 }
 
-func TestIncomingShortestHopAcrossRepeats(t *testing.T) {
+func TestIncomingCopiesAcrossRepeats(t *testing.T) {
 	app, psk, entry, _ := channelApp(t)
 	const ts = 3000
 	tartu := meshcore.NewRegion("#tartu")
 
-	// The delivered copy took 3 hops.
 	app.channelMessage(0, ts, meshcore.MakePathLen(1, 3), "bob: hi")
 	l := app.slots[1].lines[len(app.slots[1].lines)-1]
-	if l.msg.hops() != 3 {
-		t.Fatalf("frame hops = %d, want 3", l.msg.hops())
+	if l.msg.Reps != 0 || l.meta() != "" {
+		t.Fatalf("reps/meta = %d/%q, want no copy seen yet", l.msg.Reps, l.meta())
 	}
 
-	// A repeat heard over 2 hops, then over 1.
+	// Two more copies heard over the air count as 2r.
 	feedLog(t, app, scopedPacket(t, psk, entry.Hash, ts, "bob", "hi", 2, tartu))
 	feedLog(t, app, scopedPacket(t, psk, entry.Hash, ts, "bob", "hi", 1, tartu))
-	if l.msg.hops() != 1 {
-		t.Fatalf("hops = %d, want the shortest (1)", l.msg.hops())
+	if l.msg.Reps != 2 {
+		t.Fatalf("reps = %d, want 2", l.msg.Reps)
 	}
 	if l.msg.Scope != "#tartu" {
 		t.Fatalf("scope = %q, want #tartu", l.msg.Scope)
+	}
+	if got := l.meta(); got != "2r #tartu" {
+		t.Fatalf("meta = %q, want 2r #tartu", got)
 	}
 }
 
@@ -220,6 +214,9 @@ func TestIncomingUnscopedChannel(t *testing.T) {
 	feedLog(t, app, scopedPacket(t, psk, entry.Hash, ts, "bob", "hi", 2, nil))
 	if l.msg.Scope != "" {
 		t.Fatalf("scope = %q, want none (unscoped)", l.msg.Scope)
+	}
+	if l.msg.Reps != 1 || l.meta() != "1r" {
+		t.Fatalf("reps/meta = %d/%q, want 1r", l.msg.Reps, l.meta())
 	}
 }
 
@@ -359,20 +356,17 @@ func TestCtrlSNoopOutsideChannels(t *testing.T) {
 	}
 }
 
-func TestIncomingDMHops(t *testing.T) {
+func TestIncomingDMHasNoPathMeta(t *testing.T) {
 	app := testApp()
 	app.contacts = []contact{{Name: "bob", Pub: pub(3)}}
 	app.contactMessage([6]byte{3, 3, 3, 3, 3, 3}, 1700000000, meshcore.MakePathLen(1, 2), companion.TxtTypePlain, "hi")
-	l := app.slots[1].lines[0]
-	if !l.msg.heard() || l.msg.hops() != 2 || l.meta() != "2h" {
-		t.Fatalf("heard = %v hops = %d meta = %q", l.msg.heard(), l.msg.hops(), l.meta())
+	if l := app.slots[1].lines[0]; l.meta() != "" || l.msg.Reps != 0 {
+		t.Fatalf("flood DM meta/reps = %q/%d, want no path meta", l.meta(), l.msg.Reps)
 	}
 
-	// Direct DMs report 0xFF: no hop marker at all.
 	app.contactMessage([6]byte{3, 3, 3, 3, 3, 3}, 1700000100, 0xFF, companion.TxtTypePlain, "bye")
-	l = app.slots[1].lines[1]
-	if l.msg.heard() || l.meta() != "" {
-		t.Fatalf("direct DM heard = %v meta = %q, want nothing", l.msg.heard(), l.meta())
+	if l := app.slots[1].lines[1]; l.meta() != "" || l.msg.Reps != 0 {
+		t.Fatalf("direct DM meta/reps = %q/%d, want no path meta", l.meta(), l.msg.Reps)
 	}
 }
 

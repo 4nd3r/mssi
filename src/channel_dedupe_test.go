@@ -39,36 +39,34 @@ func TestChannelDeliveryMergePreservesKnownMeta(t *testing.T) {
 	app := testApp()
 	app.channels = []chanInfo{{Idx: 0, Name: "YKNchan"}}
 	app.slots[1].target = &target{kind: "channel", name: "YKNchan", chIdx: 0}
-	storedHops := 3
 	app.slots[1].lines = []*line{{
 		text: "t <YKN> hello",
 		msg: &message{Timestamp: 1000, Sender: "YKN", Message: "hello",
-			Hops: &storedHops},
+			Scope: "#tartu"},
 		owner: app.slots[1].source,
 	}}
 	app.cur = 1
 	key := chanKey{ch: 0, ts: 1000, sender: "YKN", text: textKey("hello")}
 	rec := app.chanRec(key)
 	rec.scope = "#ee"
-	rec.hops = 1
-	rec.haveHops = true
 
 	app.channelMessage(0, 1000, meshcore.MakePathLen(1, 2), "YKN: hello")
 
 	if n := len(app.slots[1].lines); n != 1 {
 		t.Fatalf("lines = %d, want merged line", n)
 	}
-	if got := app.slots[1].lines[0].meta(); got != "2x 3h" {
-		t.Fatalf("meta = %q, want 2x with the stored hops kept", got)
+	if got := app.slots[1].lines[0].meta(); got != "2x #tartu" {
+		t.Fatalf("meta = %q, want 2x with the stored scope kept", got)
 	}
 	rec = app.chanRec(key)
-	if rec.scope != "#ee" || rec.hops != 1 || !rec.haveHops || !rec.skipMeta {
-		t.Fatalf("rec = %+v, want scope #ee, shortest hops 1 and skipped meta", rec)
+	if rec.scope != "#ee" || !rec.skipMeta {
+		t.Fatalf("rec = %+v, want scope #ee and skipped meta", rec)
 	}
 }
 
-// A merged duplicate's later RX copies and observers must not change the
-// previous line's scope or hops; observers still increment its count.
+// A merged duplicate's later RX copies still increment repeats and observers
+// still increment the observer count, but they must not change the previous
+// line's scope.
 func TestChannelDuplicateKeepsMetaAcrossLaterRXAndObservers(t *testing.T) {
 	app, psk, entry, _ := channelApp(t)
 	const ts1, ts2 = 1000, 2000
@@ -77,8 +75,8 @@ func TestChannelDuplicateKeepsMetaAcrossLaterRXAndObservers(t *testing.T) {
 	app.channelMessage(0, ts1, meshcore.MakePathLen(1, 2), "bob: hi")
 	l := app.slots[1].lines[0]
 	feedLog(t, app, scopedPacket(t, psk, entry.Hash, ts1, "bob", "hi", 2, tartu))
-	if got := l.meta(); got != "2h #tartu" {
-		t.Fatalf("first meta = %q, want 2h #tartu", got)
+	if got := l.meta(); got != "1r #tartu" {
+		t.Fatalf("first meta = %q, want 1r #tartu", got)
 	}
 
 	app.channelMessage(0, ts2, meshcore.MakePathLen(1, 1), "bob: hi")
@@ -94,8 +92,8 @@ func TestChannelDuplicateKeepsMetaAcrossLaterRXAndObservers(t *testing.T) {
 	if len(app.slots[1].lines) != 1 || l.msg.Dup != 2 {
 		t.Fatalf("after observer lines = %d dup = %d, want one line dup 2", len(app.slots[1].lines), l.msg.Dup)
 	}
-	if got := l.meta(); got != "2x 2h 1o #tartu" {
-		t.Fatalf("meta = %q, want duplicate meta ignored but observer count incremented", got)
+	if got := l.meta(); got != "2x 1o 2r #tartu" {
+		t.Fatalf("meta = %q, want duplicate scope ignored but repeats and observer count incremented", got)
 	}
 }
 
@@ -146,12 +144,12 @@ func TestConsecutiveDedupeIgnoresDuplicateMeta(t *testing.T) {
 
 	app.addMsg(1, &message{
 		Timestamp: 100, Sender: "me", Message: "hi", Own: true, Ack: true,
-		Confirm: []string{confirmObs}, Hops: hp(3), Obs: 1, Reps: 2,
+		Confirm: []string{confirmObs}, Obs: 1, Reps: 2,
 		Scope: "#tartu", Queue: true,
 	})
 	app.addMsg(1, &message{
 		Timestamp: 200, Sender: "me", Message: "hi", Own: true,
-		Confirm: []string{confirmReps, confirmReply}, Hops: hp(1), Obs: 4,
+		Confirm: []string{confirmReps, confirmReply}, Obs: 4,
 		Reps: 3, Scope: "#ee", Reply: true,
 	})
 
@@ -170,10 +168,10 @@ func TestConsecutiveDedupeIgnoresDuplicateMeta(t *testing.T) {
 	if got := strings.Join(m.Confirm, ","); got != "obs" {
 		t.Fatalf("confirm = %q, want first line's obs only", got)
 	}
-	if !m.heard() || m.hops() != 3 || m.Obs != 1 || m.Reps != 2 || m.Scope != "#tartu" {
-		t.Fatalf("meta = %+v, want first line's 3h 1o 2r #tartu unchanged", m)
+	if m.Obs != 1 || m.Reps != 2 || m.Scope != "#tartu" {
+		t.Fatalf("meta = %+v, want first line's 1o 2r #tartu unchanged", m)
 	}
-	if got := l.meta(); got != "2x A 3h 2r 1o #tartu Q" {
+	if got := l.meta(); got != "2x A 1o 2r #tartu Q" {
 		t.Fatalf("meta = %q", got)
 	}
 	if l.text != chatLine(100, "me", "hi") {
@@ -290,8 +288,8 @@ func TestConsecutiveDedupeOwnSendEvidenceLater(t *testing.T) {
 		text:     "hello",
 		observer: strings.Repeat("o", 64),
 	})
-	if got := second.meta(); got != "2x 1r 1o" {
-		t.Fatalf("after observer meta = %q, want 2x 1r 1o", got)
+	if got := second.meta(); got != "2x 1o 1r" {
+		t.Fatalf("after observer meta = %q, want 2x 1o 1r", got)
 	}
 }
 

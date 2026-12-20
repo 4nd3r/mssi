@@ -665,7 +665,6 @@ func TestSmoke(t *testing.T) {
 		{"dave cached hello", mesh, true},
 		{"hello from the mesh", readPub, true},
 		{"carol hello from the mesh", readPub, true},
-		{"2h", readPub, true},
 		{"1 mesh>", left, true},
 		{"2 Public>", reopened, true},
 		{"hello", hist, true},

@@ -34,10 +34,7 @@ func contactFromResponse(c companion.ContactResponse) contact {
 
 // Path-length byte values (the top two bits are the hash size, the low six the
 // hop count; 0xFF means "unknown/reset").
-const (
-	outPathUnknown = 0xFF
-	pathHashMask   = 0x3F
-)
+const outPathUnknown = 0xFF
 
 // canonicalPathLen normalizes a zero-hop path length to 0. The top bits encode
 // the hop hash width, which is meaningless when there are no hops; firmware
@@ -765,16 +762,10 @@ func (a *App) channelMessageFrom(idx int, ts uint32, pathLen byte, text string, 
 	a.logDebug("mesh", "delivery channel=%s sender=%q ts=%d path=%d text=%q",
 		a.channelRef(idx), nick, ts, pathLen, shortText(body))
 
-	// The RX log (or MQTT) may already know this message. Record what the
-	// delivery frame adds, then add the message (merging into the previous
-	// line when it is a consecutive duplicate) and attach the metadata.
+	// The RX log (or MQTT) may already know this message. Add the message
+	// (merging into the previous line when it is a consecutive duplicate) and
+	// attach the metadata record.
 	rec := a.chanRec(key)
-	if pathLen != outPathUnknown {
-		if h := int(pathLen & pathHashMask); !rec.haveHops || h < rec.hops {
-			rec.hops = h
-			rec.haveHops = true
-		}
-	}
 	l, merged := a.addMsgSrcMerged(src, &message{
 		Timestamp: ts,
 		Sender:    nick,
@@ -784,15 +775,7 @@ func (a *App) channelMessageFrom(idx int, ts uint32, pathLen byte, text string, 
 	if l == nil {
 		return
 	}
-	if merged {
-		if rec.line != l {
-			rec.line = l
-			rec.skipMeta = true
-		}
-	} else {
-		rec.line = l
-		rec.skipMeta = false
-	}
+	a.attachChanLine(rec, l, merged)
 	a.applyChanRec(rec)
 }
 
@@ -818,13 +801,12 @@ func (a *App) contactMessageFrom(prefix [6]byte, ts uint32, pathLen byte, txtTyp
 	if i := a.autoBindSource(src); i < 0 && !a.sourceManual(src) {
 		a.logWarn("mesh", "no free slot: %s", chatLine(ts, a.contactName(prefix), text))
 	}
-	m := &message{Timestamp: ts, Sender: src.target.name, Message: text,
-		Queue: fromCache}
-	if pathLen != outPathUnknown {
-		h := int(pathLen & pathHashMask)
-		m.Hops = &h
-	}
-	a.addMsgSrc(src, m)
+	a.addMsgSrc(src, &message{
+		Timestamp: ts,
+		Sender:    src.target.name,
+		Message:   text,
+		Queue:     fromCache,
+	})
 }
 
 // replyText cleans an incoming DM: CLI replies (TXT_TYPE_CLI_DATA) carry the

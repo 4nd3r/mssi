@@ -47,7 +47,7 @@ func reloadState(t *testing.T, app *App, src string) *App {
 
 func TestMessagesRoundTrip(t *testing.T) {
 	app, src := stateApp(t)
-	app.addMsg(1, &message{Timestamp: 1700000000, Sender: "bob", Message: "hello", Scope: "tartu", Hops: hp(2)})
+	app.addMsg(1, &message{Timestamp: 1700000000, Sender: "bob", Message: "hello", Scope: "tartu", Reps: 2})
 	app.addMsg(1, &message{Timestamp: 1700000005, Sender: "me", Message: "hi bob", Reps: 3})
 	app.addMsg(1, &message{Timestamp: 1700000010, Sender: "bob", Message: "no scope here"})
 
@@ -65,7 +65,7 @@ func TestMessagesRoundTrip(t *testing.T) {
 		got.slots[1].lines[1].meta(),
 		got.slots[1].lines[2].meta(),
 	}
-	wantMeta := []string{"2h tartu", "3r", ""}
+	wantMeta := []string{"2r tartu", "3r", ""}
 	if strings.Join(metas, "|") != strings.Join(wantMeta, "|") {
 		t.Fatalf("restored metadata = %q, want %q", metas, wantMeta)
 	}
@@ -158,12 +158,10 @@ func TestMessageMetaUpdatesPersist(t *testing.T) {
 	rec := app.chanRec(chanKey{ch: 0, ts: 100, sender: "me", text: "hi bob"})
 	rec.line = l
 	rec.scope = "tartu"
-	rec.haveHops = true
-	rec.hops = 2
 	app.applyChanRec(rec)
 
 	got := reloadState(t, app, src)
-	if m := got.slots[1].lines[0].meta(); m != "A 2h tartu" {
+	if m := got.slots[1].lines[0].meta(); m != "A tartu" {
 		t.Fatalf("restored meta = %q", m)
 	}
 }
@@ -277,7 +275,7 @@ func TestMessageJSONSchema(t *testing.T) {
 		Timestamp: 1700000000,
 		Sender:    "bob",
 		Message:   "hi there",
-		Hops:      hp(0), Reps: 2, Obs: 3, Ack: true, Scope: "#tartu", Queue: true, Own: true,
+		Reps:      2, Obs: 3, Ack: true, Scope: "#tartu", Queue: true, Own: true,
 		Confirm: []string{confirmAck}, Reply: true,
 	})
 	app.addMsg(1, &message{Timestamp: 1700000005, Sender: "carol", Message: "broker only"})
@@ -298,31 +296,27 @@ func TestMessageJSONSchema(t *testing.T) {
 	if _, ok := first["meta"]; ok {
 		t.Fatalf("message must be flat, found meta: %+v", first)
 	}
-	if first["scope"] != "#tartu" || first["hops"] != float64(0) ||
+	if first["scope"] != "#tartu" ||
 		first["reps"] != float64(2) || first["obs"] != float64(3) || first["ack"] != true ||
 		first["queue"] != true || first["own"] != true || first["reply"] != true {
 		t.Fatalf("fields = %+v", first)
 	}
-	wantJSON := `{"ack":true,"confirm":["ack"],"hops":0,"message":"hi there","obs":3,"own":true,"queue":true,"reply":true,"reps":2,"scope":"#tartu","sender":"bob","timestamp":1700000000}`
+	wantJSON := `{"ack":true,"confirm":["ack"],"message":"hi there","obs":3,"own":true,"queue":true,"reply":true,"reps":2,"scope":"#tartu","sender":"bob","timestamp":1700000000}`
 	if !strings.Contains(string(raw), wantJSON) {
 		t.Fatalf("object JSON = %s, want keys sorted: %s", raw, wantJSON)
 	}
-	// A message only seen on MQTT has no hops key at all.
-	second := got[1]
-	if _, ok := second["hops"]; ok {
-		t.Fatalf("MQTT-only message has hops: %+v", second)
+	if strings.Contains(string(raw), `"hops"`) {
+		t.Fatalf("message history still contains hops: %s", raw)
 	}
+	// A message only seen on MQTT has no queue key.
+	second := got[1]
 	if _, ok := second["queue"]; ok {
 		t.Fatalf("live message has queued: %+v", second)
 	}
 
-	// hops:0 survives the round trip and still means "heard directly".
 	back := readMessages(path)
-	if !back[0].heard() || back[0].hops() != 0 {
-		t.Fatalf("h:0 lost: %+v", back[0])
-	}
-	if back[1].heard() {
-		t.Fatalf("MQTT-only message claims hops: %+v", back[1])
+	if back[0].Reps != 2 || back[1].Reps != 0 {
+		t.Fatalf("reps lost in round trip: %+v", back)
 	}
 }
 

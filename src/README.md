@@ -285,7 +285,7 @@ names and keys from a directory listing. Files are `0600` and replaced
 atomically. Message JSON:
 
 ```json
-{"ack":true,"confirm":["obs","reps"],"dup":2,"hops":2,"message":"hello","obs":4,"own":true,"queue":true,"reply":true,"reps":3,"scope":"#tartu","sender":"bob","timestamp":1700000000}
+{"ack":true,"confirm":["obs","reps"],"dup":2,"message":"hello","obs":4,"own":true,"queue":true,"reply":true,"reps":3,"scope":"#tartu","sender":"bob","timestamp":1700000000}
 ```
 
 All fields are flat and declared alphabetically, so marshaled JSON always has a
@@ -296,13 +296,12 @@ stable sorted key order. Optional fields are omitted when zero/false/nil.
 | `ack` | our DM was ACKed |
 | `confirm` | message fields that can confirm this own send; any one clears the unconfirmed dim: `["obs","reps"]` for channel chat, `["ack"]` for plain DM chat, `["reply"]` for reply-capable request echoes; omitted when no confirmation is possible |
 | `dup` | number of consecutive identical messages merged into this line: absent = one occurrence, `2` = two merged, and so on |
-| `hops` | flood hops heard. Absent = never heard (broker-only), `0` = heard directly |
 | `message` | message body text |
 | `obs` | distinct MQTT observers that published the message |
 | `own` | message we sent (our echo line) |
 | `queue` | drained from the companion's offline queue at startup |
 | `reply` | our request echo got a matched reply |
-| `reps` | copies of our own channel message this radio heard |
+| `reps` | copies of a channel message this radio heard: received copies start at 1 from the first copy; absent = no RX copy observed (for example broker-only) |
 | `scope` | region label the message was sent or heard on |
 | `sender` | sender nick, contact name, or our node name |
 | `timestamp` | Unix seconds: send time for our echo, remote sender time for incoming |
@@ -357,7 +356,7 @@ Once more than half the input budget is used, the remaining-bytes counter appear
 inline after the cursor (at end `abc 72`, with the cursor on `b` `ab72c`). The
 budget is in UTF-8 bytes. Typing stops at the budget, recalled history and
 drafts are clamped to fit, and an over-limit line is refused rather than sent.
-These budgets are deliberately stricter than the firmware's 160-byte limit so the companion's RX log can still carry repeat, scope and hop metadata for our own messages.
+These budgets are deliberately stricter than the firmware's 160-byte limit so the companion's RX log can still carry repeat and scope metadata for our own messages.
 
 | slot | input budget |
 |---|---|
@@ -395,18 +394,24 @@ separate line.
 
 ## Message meta
 
-Right-aligned on the first wrapped row. Order `<n>x`, `A`, `<n>h`, `<n>r`,
-`<n>o`, `<scope>`, `Q`.
+Right-aligned on the first wrapped row. Order `<n>x`, `A`, `<n>o`, `<n>r`,
+`<scope>`, `Q`.
 
 | field | meaning | source |
 |---|---|---|
 | `<n>x` | consecutive identical messages merged into this line (`2x` = two from the same sender with the same content), absent = one | consecutive dedupe |
-| `A` | our DM was ACKed | send reply's expected ACK matched by `PUSH_CODE_SEND_CONFIRMED` or an ACK packet in the RX log |
-| `<n>h` | flood hops, `0h` = heard directly, absent = never heard by this radio / direct-routed DM | delivery `PathLen`, RX-log copies (shortest wins) |
-| `<n>r` | copies of **our own** channel message this radio heard | RX log, matched via `sentChan` |
+| `A` | our DM was ACKed (only own DMs) | send reply's expected ACK matched by `PUSH_CODE_SEND_CONFIRMED` or an ACK packet in the RX log |
 | `<n>o` | distinct MQTT observers that published the message | broker, `direction: rx` only |
+| `<n>r` | copies of a channel message this radio heard: received copies start at `1r` from the first copy | RX log; own sends via `sentChan` |
 | `<scope>` | region label (`#tartu`, hex transport code) or nothing when unscoped | packet transport code, recomputed per known region |
 | `Q` | already in the companion's offline queue when `mssi` connected (startup drain). Messages drained later are live. Rightmost because queued messages usually have no scope | startup `CMD_SYNC_NEXT_MESSAGE` drain |
+
+Hops are no longer shown. For channel messages, `1r` means this radio heard one
+copy and `2r`, `3r`, … count further copies, whether direct or flood; absent
+`r` means no RX copy was observed by this radio (for example a broker-only
+message shown with `1o`). Direct and single-copy flood receptions are therefore
+not distinguished. Received and own DM repeats are unavailable without the
+ECDH private key, so DMs show only their supported meta (ACK for own DMs).
 
 Dedupe applies to every source type, including channel and DM chat, request
 echoes, replies and local errors. Only consecutive messages with the same
@@ -461,7 +466,7 @@ and the message uses the normal foreground.
 `DEBUG` covers send plans, RX-log copies/repeats/ACKs, MQTT observer counts,
 deliveries, message-meta updates and message-drain details. DEBUG lines use
 `key=value` fields, and channel references carry both the companion slot index
-and the name, e.g. `channel=0(Public) sender="bob" ts=… scope=… hops=…`. Every
+and the name, e.g. `channel=0(Public) sender="bob" ts=… scope=… repeats=…`. Every
 incoming companion frame is logged as
 `rx 0xNN response|push <name> len=N payload=HEX`. Logs are never written to
 stderr while the UI owns the screen.
@@ -537,7 +542,7 @@ Pay particular attention to:
   permissions, caps, reload/trim/clear behavior, and explicit compatibility
   decisions; avoid accidental data loss
 - protocol and state machines: framing and lengths, partial data, request
-  tags and timeouts, dedupe/observer/hop/scope transitions, drain and retry
+  tags and timeouts, dedupe/observer/repeat/scope transitions, drain and retry
   idempotence
 - UI and terminal behavior: wrapping, narrow widths, right-aligned meta,
   dim/activity state, key handling and scroll behavior

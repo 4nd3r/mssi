@@ -135,14 +135,6 @@ func fmtUnix(ts uint32) string {
 	return time.Unix(int64(ts), 0).Format("2006-01-02 15:04:05")
 }
 
-// hopsText renders hops for a DEBUG log line, "none" when unknown.
-func hopsText(known bool, n int) string {
-	if !known {
-		return "none"
-	}
-	return fmt.Sprintf("%d", n)
-}
-
 // shortText trims a string for a DEBUG log line, keeping it readable.
 func shortText(s string) string { return truncateWidth(s, 40) }
 

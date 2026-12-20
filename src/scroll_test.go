@@ -166,7 +166,7 @@ func TestScrollAnchorUsesRenderedLineWrapping(t *testing.T) {
 	l := app.addMsg(1, &message{
 		Timestamp: 1700000000, Sender: "bob",
 		Message: "this is a long enough message to wrap several times",
-		Hops:    hp(4), Obs: 3, Scope: "#tartu",
+		Obs:     3, Scope: "#tartu",
 	})
 	w, _ := scr.Size()
 	wantOff := 2 + len(wrapLine(l, w))

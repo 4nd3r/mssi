@@ -282,15 +282,7 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 		if l == nil {
 			return
 		}
-		if merged {
-			if rec.line != l {
-				rec.line = l
-				rec.skipMeta = true
-			}
-		} else {
-			rec.line = l
-			rec.skipMeta = false
-		}
+		a.attachChanLine(rec, l, merged)
 		a.logDebug("mqtt", "new channel=%s sender=%q ts=%d observers=%d text=%q",
 			a.channelRef(obs.key.ch), obs.sender, obs.key.ts, len(set), shortText(obs.text))
 		a.applyChanRec(rec)

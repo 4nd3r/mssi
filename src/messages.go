@@ -20,7 +20,7 @@ const (
 )
 
 // message is one chat line, also the persisted JSON record. Every field is
-// flat in the JSON object and declared alphabetically (ack, confirm, dup, hops,
+// flat in the JSON object and declared alphabetically (ack, confirm, dup,
 // message, obs, own, queue, reply, reps, scope, sender, timestamp), so the
 // marshaled JSON has a stable sorted key order for external tools. Optional
 // fields are omitted when zero/false/nil.
@@ -34,9 +34,6 @@ type message struct {
 	// Dup is the number of consecutive identical messages merged into this
 	// line: absent/0 means one, the first merge sets 2.
 	Dup int `json:"dup,omitempty"`
-	// Hops is nil when this radio never heard the packet (MQTT-only), and a
-	// pointer because 0 (heard directly) is meaningful.
-	Hops *int `json:"hops,omitempty"`
 	// Message is the body text (without the rendered timestamp/sender prefix).
 	Message string `json:"message"`
 	// Obs is the number of distinct MQTT observers that saw the message.
@@ -50,7 +47,9 @@ type message struct {
 	Queue bool `json:"queue,omitempty"`
 	// Reply marks a request echo that got a matched reply.
 	Reply bool `json:"reply,omitempty"`
-	// Reps is the count of copies of our own channel message heard.
+	// Reps is the count of copies of a channel message this radio heard. For
+	// received messages it starts at 1 from the first copy; absent means no
+	// copy was heard by this radio.
 	Reps int `json:"reps,omitempty"`
 	// Scope is the region label the message was sent/heard on, if any.
 	Scope string `json:"scope,omitempty"`
@@ -61,8 +60,6 @@ type message struct {
 	// for incoming messages.
 	Timestamp uint32 `json:"timestamp"`
 }
-
-func (m *message) heard() bool { return m.Hops != nil }
 
 // confirmed reports whether any of the message's listed confirmation fields
 // has evidence.
@@ -88,22 +85,6 @@ func (m *message) confirmed() bool {
 		}
 	}
 	return false
-}
-
-func (m *message) hops() int {
-	if m.Hops == nil {
-		return 0
-	}
-	return *m.Hops
-}
-
-// addHop lowers the hop count; it returns whether anything changed.
-func (m *message) addHop(h int) bool {
-	if m.Hops != nil && *m.Hops <= h {
-		return false
-	}
-	m.Hops = &h
-	return true
 }
 
 // chatLine renders one data-slot line as "HH:MM:SS sender message", or without

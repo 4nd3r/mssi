@@ -608,12 +608,12 @@ func TestContactMessageDedupesRetries(t *testing.T) {
 	if len(lines) != 1 {
 		t.Fatalf("lines = %d, want the retry folded into the first", len(lines))
 	}
-	if lines[0].msg.Dup != 2 || !lines[0].msg.heard() || lines[0].msg.hops() != 2 || lines[0].meta() != "2x 2h" {
-		t.Fatalf("meta = %q dup = %d, want 2x 2h with the known 2 hops kept", lines[0].meta(), lines[0].msg.Dup)
+	if lines[0].msg.Dup != 2 || lines[0].meta() != "2x" {
+		t.Fatalf("meta = %q dup = %d, want 2x", lines[0].meta(), lines[0].msg.Dup)
 	}
 
 	// Same sender and content, even with a newer timestamp, is still consecutive;
-	// the first line's timestamp and meta stay as they were.
+	// the first line's timestamp stays as it was.
 	app.contactMessage(p, ts+1, 0xFF, companion.TxtTypePlain, "tere")
 	if len(app.slots[1].lines) != 1 {
 		t.Fatalf("consecutive duplicate was not merged: %d lines", len(app.slots[1].lines))
@@ -621,13 +621,13 @@ func TestContactMessageDedupesRetries(t *testing.T) {
 	if got := lines[0].msg.Timestamp; got != ts {
 		t.Fatalf("timestamp = %d, want first timestamp %d", got, ts)
 	}
-	if lines[0].msg.Dup != 3 || lines[0].meta() != "3x 2h" {
-		t.Fatalf("meta = %q dup = %d, want 3x 2h", lines[0].meta(), lines[0].msg.Dup)
+	if lines[0].msg.Dup != 3 || lines[0].meta() != "3x" {
+		t.Fatalf("meta = %q dup = %d, want 3x", lines[0].meta(), lines[0].msg.Dup)
 	}
 }
 
-// A direct copy followed by a flood retry keeps the first line's meta: the
-// duplicate's hop count is ignored.
+// A direct copy followed by a flood retry merges as a consecutive duplicate and
+// keeps only the first line's meta.
 func TestContactMessageDirectThenFlood(t *testing.T) {
 	app := testApp()
 	app.contacts = []contact{{Name: "malmi", Pub: pub(3)}}
@@ -640,8 +640,8 @@ func TestContactMessageDirectThenFlood(t *testing.T) {
 		t.Fatalf("direct meta = %q, want nothing", l.meta())
 	}
 	app.contactMessage(p, ts, meshcore.MakePathLen(1, 1), companion.TxtTypePlain, "hi")
-	if l.msg.heard() || l.meta() != "2x" {
-		t.Fatalf("after flood retry meta = %q, want 2x without hop metadata", l.meta())
+	if l.meta() != "2x" {
+		t.Fatalf("after flood retry meta = %q, want 2x", l.meta())
 	}
 }
 

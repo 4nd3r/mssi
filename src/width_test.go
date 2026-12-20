@@ -199,7 +199,7 @@ func TestWrapLineLongWord(t *testing.T) {
 	body := strings.Repeat("a", 100)
 	l := &line{
 		text: "15:59:36 ES5KVLT " + body,
-		msg:  &message{Sender: "ES5KVLT", Hops: hp(6), Obs: 1, Scope: "#tartu"},
+		msg:  &message{Sender: "ES5KVLT", Obs: 1, Scope: "#tartu"},
 	}
 	const width = 60
 	rows := wrapLine(l, width)

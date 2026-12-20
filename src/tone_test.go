@@ -33,11 +33,11 @@ func TestNickBrightAndTimeDimmed(t *testing.T) {
 	app.scr = scr
 	app.slots[1].target = &target{kind: "channel", name: "Public"}
 	app.slots[1].lines = []*line{testChatLine("13:29:56 bob hi", "bob",
-		message{Scope: "#tartu", Hops: hp(2)})}
+		message{Scope: "#tartu", Reps: 2})}
 	app.cur = 1
 	app.render()
 
-	want := "13:29:56 bob hi" + strings.Repeat(" ", 16) + "2h #tartu"
+	want := "13:29:56 bob hi" + strings.Repeat(" ", 16) + "2r #tartu"
 	if got := rows(scr)[0]; got != want {
 		t.Fatalf("row = %q, want %q", got, want)
 	}
@@ -292,21 +292,21 @@ func TestIncomingObserverMetaDim(t *testing.T) {
 		}
 	}
 
-	// The radio delivers it: hop count known, meta still all dim.
-	hops := 1
-	l.msg.Hops = &hops
+	// A received copy adds the repeat count; meta is still all dim.
+	l.msg.Reps = 1
 	app.render()
-	// meta = "1h 2o #ee", width 9, starts at 31; "2o" at 34..35.
-	if attrsAt(scr, 34, 0)&tcell.AttrDim == 0 || attrsAt(scr, 34, 0)&tcell.AttrBold != 0 {
-		t.Error("observer meta must stay dim once the message is heard")
+	// meta = "2o 1r #ee", width 9, starts at 31.
+	for _, x := range []int{31, 34, 37} {
+		if attrsAt(scr, x, 0)&tcell.AttrDim == 0 || attrsAt(scr, x, 0)&tcell.AttrBold != 0 {
+			t.Errorf("meta cell %d must stay dim", x)
+		}
 	}
 	if a := attrsAt(scr, 13, 0); a&(tcell.AttrDim|tcell.AttrBold) != 0 {
 		t.Error("message body must keep the normal styling")
 	}
 }
 
-// TestDMWithoutHopsNotDimmed: direct-routed DMs have no hop count but were
-// received over the radio, so they are not dimmed.
+// TestDMWithoutHopsNotDimmed: received DMs have no path meta but are not dimmed.
 func TestDMWithoutHopsNotDimmed(t *testing.T) {
 	scr := tcell.NewSimulationScreen("UTF-8")
 	if err := scr.Init(); err != nil {

@@ -141,8 +141,8 @@ func TestBrokerFirstMessageThenRadio(t *testing.T) {
 	if l.text != messageText(&message{Timestamp: ts, Sender: "bob", Message: "hi"}) {
 		t.Fatalf("line = %q", l.text)
 	}
-	if l.msg.heard() || l.msg.hops() != 0 {
-		t.Fatalf("broker-seen message must not claim hops: %+v", l.msg)
+	if l.msg.Reps != 0 {
+		t.Fatalf("broker-seen message must not claim radio copies: %+v", l.msg)
 	}
 	if got := l.meta(); got != "1o #tartu" {
 		t.Fatalf("meta = %q", got)
@@ -153,37 +153,34 @@ func TestBrokerFirstMessageThenRadio(t *testing.T) {
 		t.Fatalf("meta after second observer = %q", got)
 	}
 
-	// Radio delivery fills in the hop count; the line must not be duplicated.
+	// Radio delivery merges into the same line without duplicating it.
 	app.channelMessage(0, ts, meshcore.MakePathLen(1, 0), "bob: hi")
 	if len(app.slots[1].lines) != 1 {
 		t.Fatalf("radio delivery duplicated the line: %d lines", len(app.slots[1].lines))
 	}
-	if !l.msg.heard() || l.msg.hops() != 0 {
-		t.Fatalf("delivery heard/hops = %v/%d, want true/0", l.msg.heard(), l.msg.hops())
-	}
-	if got := l.meta(); got != "2x 0h 2o #tartu" {
+	if got := l.meta(); got != "2x 2o #tartu" {
 		t.Fatalf("meta = %q", got)
 	}
 }
 
-// A radio copy in the RX log also proves we heard the message.
-func TestRadioLogMarksHeard(t *testing.T) {
-	app, _, _, _ := channelApp(t)
+// A radio copy in the RX log increments the repeat count of a broker-only line.
+func TestRadioLogCountsRepeat(t *testing.T) {
+	app, psk, entry, _ := channelApp(t)
 	const ts = 3100
 	key := chanKey{ch: 0, ts: ts, sender: "bob", text: "hi"}
 	app.observeChannelMessage(mqttObservation{
 		key: key, sender: "bob", text: "hi", observer: strings.Repeat("c", 64),
 	})
 	l := app.slots[1].lines[0]
-	if l.msg.heard() {
-		t.Fatal("broker-only message must not be heard yet")
+	if l.msg.Reps != 0 {
+		t.Fatal("broker-only message must not claim radio copies yet")
 	}
-	app.channelMessage(0, ts, meshcore.MakePathLen(1, 1), "bob: hi")
-	if !l.msg.heard() || l.msg.hops() != 1 {
-		t.Fatalf("heard/hops = %v/%d", l.msg.heard(), l.msg.hops())
+	feedLog(t, app, scopedPacket(t, psk, entry.Hash, ts, "bob", "hi", 1, nil))
+	if l.msg.Reps != 1 {
+		t.Fatalf("reps = %d, want 1", l.msg.Reps)
 	}
-	if got := l.meta(); got != "2x 1h 1o" {
-		t.Fatalf("meta = %q", got)
+	if got := l.meta(); got != "1o 1r" {
+		t.Fatalf("meta = %q, want 1o 1r", got)
 	}
 }
 
@@ -194,11 +191,11 @@ func TestObserverAfterRadioDelivery(t *testing.T) {
 	const ts = 3300
 	app.channelMessage(0, ts, meshcore.MakePathLen(1, 0), "bob: hi")
 	l := app.slots[1].lines[0]
-	if got := l.meta(); got != "0h" {
-		t.Fatalf("meta = %q, want 0h", got)
+	if got := l.meta(); got != "" {
+		t.Fatalf("meta = %q, want nothing before any observer or RX copy", got)
 	}
 	app.observeChannelMessage(observation(chanKey{ch: 0, ts: ts, sender: "bob", text: "hi"}, "bob", "hi", strings.Repeat("c", 64)))
-	if got := l.meta(); got != "0h 1o" {
+	if got := l.meta(); got != "1o" {
 		t.Fatalf("meta = %q, want the observation attached", got)
 	}
 }
@@ -214,13 +211,13 @@ func TestObserverSameNameDevice(t *testing.T) {
 		key: chanKey{ch: 0, ts: ts, sender: "me", text: "hi"}, sender: "me", text: "hi",
 		scope: "#tartu", observer: strings.Repeat("d", 64),
 	})
-	if got := l.meta(); got != "0h 1o #tartu" {
+	if got := l.meta(); got != "1o #tartu" {
 		t.Fatalf("meta = %q, want scope and observation attached", got)
 	}
 }
 
 // The RX log must not mistake a same-named device's message for one of ours:
-// its scope and hop count belong to the delivered line.
+// its scope and copy count belong to the delivered line.
 func TestSameNameRadioLogScope(t *testing.T) {
 	app, psk, entry, _ := channelApp(t) // our name is "me"
 	const ts = 3500
@@ -228,18 +225,18 @@ func TestSameNameRadioLogScope(t *testing.T) {
 	feedLog(t, app, scopedPacket(t, psk, entry.Hash, ts, "me", "hi", 2, tartu))
 	app.channelMessage(0, ts, meshcore.MakePathLen(1, 0), "me: hi")
 	l := app.slots[1].lines[0]
-	if got := l.meta(); got != "0h #tartu" {
-		t.Fatalf("meta = %q, want scope from the RX log and 0 hops from the frame", got)
+	if got := l.meta(); got != "1r #tartu" {
+		t.Fatalf("meta = %q, want scope and copy from the RX log", got)
 	}
 }
 
-// A direct reception (0 hops) is shown as [0h]; no H at all means MQTT-only.
-func TestZeroHopsShown(t *testing.T) {
+// Radio delivery alone has no path meta; a broker-only message shows only observers.
+func TestDeliveryWithoutRXCopyHasNoMeta(t *testing.T) {
 	app, _, _, _ := channelApp(t)
 	app.channelMessage(0, 3200, meshcore.MakePathLen(1, 0), "bob: direct")
 	l := app.slots[1].lines[0]
-	if got := l.meta(); got != "0h" {
-		t.Fatalf("meta = %q, want 0h", got)
+	if got := l.meta(); got != "" {
+		t.Fatalf("meta = %q, want nothing without an RX copy", got)
 	}
 
 	app.observeChannelMessage(mqttObservation{
@@ -247,8 +244,8 @@ func TestZeroHopsShown(t *testing.T) {
 		observer: strings.Repeat("e", 64),
 	})
 	l = app.slots[1].lines[1]
-	if strings.Contains(l.meta(), "H") {
-		t.Fatalf("broker-only message shows hops: %q", l.meta())
+	if got := l.meta(); got != "1o" {
+		t.Fatalf("broker-only meta = %q, want 1o", got)
 	}
 }
 
@@ -330,15 +327,15 @@ func TestObserversPersist(t *testing.T) {
 	}
 }
 
-func TestObserversRightmost(t *testing.T) {
-	l := &line{msg: &message{Scope: "#tartu", Hops: hp(2), Reps: 3, Ack: true, Obs: 4}}
-	if got := l.meta(); got != "A 2h 3r 4o #tartu" {
+func TestMetaOrder(t *testing.T) {
+	l := &line{msg: &message{Scope: "#tartu", Reps: 3, Ack: true, Obs: 4}}
+	if got := l.meta(); got != "A 4o 3r #tartu" {
 		t.Fatalf("meta = %q", got)
 	}
 }
 
 // Two messages from the same sender in the same second must not share
-// observer/scope/hop metadata: chanKey carries a text discriminator.
+// observer/scope metadata: chanKey carries a text discriminator.
 func TestSameSecondDifferentText(t *testing.T) {
 	app, _, _, _ := channelApp(t)
 	const ts = 4400
