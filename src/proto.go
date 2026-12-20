@@ -177,6 +177,13 @@ func (a *App) Init() error {
 			e = fmt.Errorf("bad self info")
 		}
 		err = e
+		if a.link != nil {
+			select {
+			case <-a.link.Done:
+				return e
+			default:
+			}
+		}
 		a.logWarn("link", "app start failed: %v, retrying", e)
 		time.Sleep(time.Second)
 	}

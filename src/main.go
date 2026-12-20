@@ -88,9 +88,20 @@ func main() {
 	app.logInfo("link", "connecting to %s", target)
 	app.render()                     // show "connecting" while Init waits for the device
 	app.logInfo("link", "connected") // transport is open; Init reads device state next
-	if err := app.Init(); err != nil {
+	initDone := make(chan error, 1)
+	go func() { initDone <- app.Init() }()
+	select {
+	case err := <-initDone:
+		if err != nil {
+			scr.Fini()
+			fatal("link", err)
+		}
+	case <-sigs:
+		link.Close()
+		<-initDone
 		scr.Fini()
-		fatal("link", err)
+		logStderr(levelInfo, "mssi", "stopped by sigterm")
+		return
 	}
 
 	app.StartMQTT()
