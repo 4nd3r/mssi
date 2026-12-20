@@ -599,6 +599,8 @@ func (a *App) writeContactPath(c contact, pathLen byte, path []byte) error {
 	if err != nil {
 		return err
 	}
+	a.pathMu.Lock()
+	defer a.pathMu.Unlock()
 	res, err := a.rfRequest(
 		companion.GetContactByKeyCommand{PublicKey: c.Pub}.ToBytes(),
 		5*time.Second, companion.RespContact, companion.RespErr)
@@ -665,6 +667,8 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 	if strings.EqualFold(arg, "r") {
 		delete(a.pathApply, prefix)
 		go func() {
+			a.pathMu.Lock()
+			defer a.pathMu.Unlock()
 			_, err := a.rfRequest(
 				companion.ResetPathCommand{PublicKey: c.Pub}.ToBytes(),
 				5*time.Second, companion.RespOk, companion.RespErr)

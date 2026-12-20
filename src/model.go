@@ -184,6 +184,7 @@ type App struct {
 
 	sendMu   sync.Mutex   // serializes sends so a scope override cannot interleave
 	sendPrev chan struct{} // completion turn of the previously submitted send
+	pathMu   sync.Mutex   // serializes contact path read-modify-write updates
 	updates  *updateQueue // closures posted by background work, applied in order
 
 	target string       // device path or address as given on the command line
