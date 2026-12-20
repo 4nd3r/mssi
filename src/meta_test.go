@@ -21,28 +21,28 @@ func TestLineMeta(t *testing.T) {
 		{line{}, ""},
 		{line{msg: &message{}}, ""},
 		{line{msg: &message{Reps: 3}}, "3r"},
-		{line{msg: &message{Acked: true}}, "A"},
-		{line{msg: &message{Queued: true}}, "Q"},
-		{line{msg: &message{Queued: true, Acked: true, Hops: hp(2), Scope: "#ee"}}, "A 2h #ee Q"},
-		{line{msg: &message{Acked: true, Reps: 2}}, "A 2r"},
+		{line{msg: &message{Ack: true}}, "A"},
+		{line{msg: &message{Queue: true}}, "Q"},
+		{line{msg: &message{Queue: true, Ack: true, Hops: hp(2), Scope: "#ee"}}, "A 2h #ee Q"},
+		{line{msg: &message{Ack: true, Reps: 2}}, "A 2r"},
 		{line{msg: &message{Scope: "tartu", Hops: hp(2), Reps: 3}}, "2h 3r tartu"},
 		{line{msg: &message{Hops: hp(1)}}, "1h"},
-		{line{msg: &message{Acked: true}}, "A"},
-		{line{msg: &message{Queued: true}}, "Q"},
-		{line{msg: &message{Queued: true, Acked: true, Hops: hp(2), Scope: "#ee"}}, "A 2h #ee Q"},
+		{line{msg: &message{Ack: true}}, "A"},
+		{line{msg: &message{Queue: true}}, "Q"},
+		{line{msg: &message{Queue: true, Ack: true, Hops: hp(2), Scope: "#ee"}}, "A 2h #ee Q"},
 		{line{msg: &message{Hops: hp(0)}}, "0h"},
 		{line{msg: &message{}}, ""}, // MQTT-only: no hop count
 		{line{msg: &message{Scope: "#tartu", Obs: 2}}, "2o #tartu"},
 		// Own messages hide all meta until ACK, repeat or observer evidence.
 		{line{msg: &message{Own: true, Scope: "#tartu"}}, ""},
-		{line{msg: &message{Own: true, Hops: hp(2), Scope: "#tartu", Queued: true}}, ""},
+		{line{msg: &message{Own: true, Hops: hp(2), Scope: "#tartu", Queue: true}}, ""},
 		{line{msg: &message{Own: true, Scope: "#tartu", Reps: 3}}, "3r #tartu"},
 		{line{msg: &message{Own: true, Scope: "#tartu", Obs: 2}}, "2o #tartu"},
-		{line{msg: &message{Own: true, Scope: "#tartu", Acked: true}}, "A #tartu"},
+		{line{msg: &message{Own: true, Scope: "#tartu", Ack: true}}, "A #tartu"},
 		// Duplicates render leftmost and also reveal meta on own sends.
 		{line{msg: &message{Dup: 2}}, "2x"},
 		{line{msg: &message{Own: true, Dup: 2}}, "2x"},
-		{line{msg: &message{Dup: 2, Acked: true, Hops: hp(2), Reps: 3, Obs: 4, Scope: "#tartu", Queued: true}}, "2x A 2h 3r 4o #tartu Q"},
+		{line{msg: &message{Dup: 2, Ack: true, Hops: hp(2), Reps: 3, Obs: 4, Scope: "#tartu", Queue: true}}, "2x A 2h 3r 4o #tartu Q"},
 	}
 	for _, c := range cases {
 		if got := c.l.meta(); got != c.want {
@@ -227,12 +227,12 @@ func TestDMAck(t *testing.T) {
 	app := testApp()
 	l := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "hi bob"})
 	app.markAck(l, 42)
-	if l.msg.Acked {
+	if l.msg.Ack {
 		t.Fatal("must not be acked before the ACK arrives")
 	}
 	app.ackConfirmed(42)
-	if !l.msg.Acked || l.meta() != "A" {
-		t.Fatalf("ack = %v meta = %q", l.msg.Acked, l.meta())
+	if !l.msg.Ack || l.meta() != "A" {
+		t.Fatalf("ack = %v meta = %q", l.msg.Ack, l.meta())
 	}
 }
 
@@ -241,7 +241,7 @@ func TestDMAckBeforeEchoLine(t *testing.T) {
 	app.ackConfirmed(7) // arrives before the send reply creates the line
 	l := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "hi bob"})
 	app.markAck(l, 7)
-	if !l.msg.Acked {
+	if !l.msg.Ack {
 		t.Fatal("ACK seen early must mark the line")
 	}
 }

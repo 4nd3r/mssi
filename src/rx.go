@@ -71,8 +71,8 @@ func (a *App) markAck(l *line, code uint32) {
 		return
 	}
 	changed := false
-	if a.earlyAck[code] && !l.msg.Acked {
-		l.msg.Acked = true
+	if a.earlyAck[code] && !l.msg.Ack {
+		l.msg.Ack = true
 		delete(a.earlyAck, code)
 		changed = true
 	}
@@ -96,8 +96,8 @@ func (a *App) ackConfirmed(code uint32) { a.ackSeen(code) }
 func (a *App) ackSeen(code uint32) {
 	if l, ok := a.pendingAck[code]; ok {
 		a.logDebug("ack", "ack=%08x result=matched", code)
-		if l.msg != nil && !l.msg.Acked {
-			l.msg.Acked = true
+		if l.msg != nil && !l.msg.Ack {
+			l.msg.Ack = true
 			a.saveSourceMessages(l.owner)
 			a.dirty = true
 		}

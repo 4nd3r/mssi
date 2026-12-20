@@ -79,17 +79,17 @@ func TestMessageConfirmFieldPersists(t *testing.T) {
 	app.slots[1].target = &target{kind: dmKind, name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.addMsg(1, &message{
 		Timestamp: 1700000000, Sender: "me", Message: "hi", Own: true,
-		Confirm: []string{confirmAcked},
+		Confirm: []string{confirmAck},
 	})
 	app.addMsg(1, &message{Timestamp: 1700000001, Sender: "me", Message: "!status", Own: true})
 	raw, err := os.ReadFile(app.dirs.stateFile(app.devKey, "messages", src))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), `{"confirm":["acked"],"message":"hi"`) {
+	if !strings.Contains(string(raw), `{"confirm":["ack"],"message":"hi"`) {
 		t.Fatalf("history JSON lacks sorted confirm field: %s", raw)
 	}
-	if strings.Contains(string(raw), `"confirm":["acked"],"message":"!status"`) {
+	if strings.Contains(string(raw), `"confirm":["ack"],"message":"!status"`) {
 		t.Fatalf("request echo must not carry an ACK expectation: %s", raw)
 	}
 	got := reloadState(t, app, src)
@@ -116,19 +116,19 @@ func TestConfirmEvidenceAny(t *testing.T) {
 	if line(ch).unconfirmed() {
 		t.Fatal("repeat evidence must confirm channel send")
 	}
-	ack := &message{Own: true, Confirm: []string{confirmAcked}}
+	ack := &message{Own: true, Confirm: []string{confirmAck}}
 	if !line(ack).unconfirmed() {
 		t.Fatal("unacked DM chat must be unconfirmed")
 	}
-	ack.Acked = true
+	ack.Ack = true
 	if line(ack).unconfirmed() {
 		t.Fatal("ACK must confirm DM chat")
 	}
-	reply := &message{Own: true, Confirm: []string{confirmReplied}}
+	reply := &message{Own: true, Confirm: []string{confirmReply}}
 	if !line(reply).unconfirmed() {
 		t.Fatal("unreplied request must be unconfirmed")
 	}
-	reply.Replied = true
+	reply.Reply = true
 	if line(reply).unconfirmed() {
 		t.Fatal("reply must confirm request")
 	}
@@ -266,8 +266,8 @@ func TestMessageJSONSchema(t *testing.T) {
 		Timestamp: 1700000000,
 		Sender:    "bob",
 		Message:   "hi there",
-		Hops:      hp(0), Reps: 2, Obs: 3, Acked: true, Scope: "#tartu", Queued: true, Own: true,
-		Confirm: []string{confirmAcked}, Replied: true,
+		Hops:      hp(0), Reps: 2, Obs: 3, Ack: true, Scope: "#tartu", Queue: true, Own: true,
+		Confirm: []string{confirmAck}, Reply: true,
 	})
 	app.addMsg(1, &message{Timestamp: 1700000005, Sender: "carol", Message: "broker only"})
 
@@ -288,11 +288,11 @@ func TestMessageJSONSchema(t *testing.T) {
 		t.Fatalf("message must be flat, found meta: %+v", first)
 	}
 	if first["scope"] != "#tartu" || first["hops"] != float64(0) ||
-		first["reps"] != float64(2) || first["obs"] != float64(3) || first["acked"] != true ||
-		first["queued"] != true || first["own"] != true || first["replied"] != true {
+		first["reps"] != float64(2) || first["obs"] != float64(3) || first["ack"] != true ||
+		first["queue"] != true || first["own"] != true || first["reply"] != true {
 		t.Fatalf("fields = %+v", first)
 	}
-	wantJSON := `{"acked":true,"confirm":["acked"],"hops":0,"message":"hi there","obs":3,"own":true,"queued":true,"replied":true,"reps":2,"scope":"#tartu","sender":"bob","timestamp":1700000000}`
+	wantJSON := `{"ack":true,"confirm":["ack"],"hops":0,"message":"hi there","obs":3,"own":true,"queue":true,"reply":true,"reps":2,"scope":"#tartu","sender":"bob","timestamp":1700000000}`
 	if !strings.Contains(string(raw), wantJSON) {
 		t.Fatalf("object JSON = %s, want keys sorted: %s", raw, wantJSON)
 	}
@@ -301,7 +301,7 @@ func TestMessageJSONSchema(t *testing.T) {
 	if _, ok := second["hops"]; ok {
 		t.Fatalf("MQTT-only message has hops: %+v", second)
 	}
-	if _, ok := second["queued"]; ok {
+	if _, ok := second["queue"]; ok {
 		t.Fatalf("live message has queued: %+v", second)
 	}
 

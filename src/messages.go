@@ -13,20 +13,20 @@ const maxMessageHistory = 1000
 
 // Confirmation evidence fields named in message.Confirm.
 const (
-	confirmObs     = "obs"
-	confirmReps    = "reps"
-	confirmAcked   = "acked"
-	confirmReplied = "replied"
+	confirmObs   = "obs"
+	confirmReps  = "reps"
+	confirmAck   = "ack"
+	confirmReply = "reply"
 )
 
 // message is one chat line, also the persisted JSON record. Every field is
-// flat in the JSON object and declared alphabetically (acked, confirm, dup,
-// hops, message, obs, own, queued, replied, reps, scope, sender, timestamp), so
-// the marshaled JSON has a stable sorted key order for external tools. Optional
+// flat in the JSON object and declared alphabetically (ack, confirm, dup, hops,
+// message, obs, own, queue, reply, reps, scope, sender, timestamp), so the
+// marshaled JSON has a stable sorted key order for external tools. Optional
 // fields are omitted when zero/false/nil.
 type message struct {
-	// Acked marks our DM was ACKed.
-	Acked bool `json:"acked,omitempty"`
+	// Ack marks our DM was ACKed.
+	Ack bool `json:"ack,omitempty"`
 	// Confirm lists the message fields that confirm this own send: any one
 	// becoming true or non-zero clears the pending dim. Empty when no
 	// confirmation is possible (CLI commands, local requests, incoming lines).
@@ -44,12 +44,12 @@ type message struct {
 	// Own marks a message this client sent (echo lines), so it survives a
 	// restart as ours even when sender names collide.
 	Own bool `json:"own,omitempty"`
-	// Queued marks a message that was already waiting in the companion's
+	// Queue marks a message that was already waiting in the companion's
 	// offline queue when mssi connected (read during the startup drain). Later
 	// drained messages arrived live.
-	Queued bool `json:"queued,omitempty"`
-	// Replied marks a request echo that got a matched reply.
-	Replied bool `json:"replied,omitempty"`
+	Queue bool `json:"queue,omitempty"`
+	// Reply marks a request echo that got a matched reply.
+	Reply bool `json:"reply,omitempty"`
 	// Reps is the count of copies of our own channel message heard.
 	Reps int `json:"reps,omitempty"`
 	// Scope is the region label the message was sent/heard on, if any.
@@ -77,12 +77,12 @@ func (m *message) confirmed() bool {
 			if m.Reps > 0 {
 				return true
 			}
-		case confirmAcked:
-			if m.Acked {
+		case confirmAck:
+			if m.Ack {
 				return true
 			}
-		case confirmReplied:
-			if m.Replied {
+		case confirmReply:
+			if m.Reply {
 				return true
 			}
 		}

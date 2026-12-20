@@ -64,7 +64,7 @@ func TestStartupDrain(t *testing.T) {
 	if !app.slots[2].activity {
 		t.Fatal("cached message should flag activity")
 	}
-	if l := app.slots[2].lines[0]; l.msg == nil || !l.msg.Queued || l.meta() != "Q" {
+	if l := app.slots[2].lines[0]; l.msg == nil || !l.msg.Queue || l.meta() != "Q" {
 		t.Fatalf("cached message meta = %q, want Q", l.meta())
 	}
 	ctl := strings.Join(app.slots[0].texts(), "|")
@@ -118,7 +118,7 @@ func TestRuntimeDrainNotCached(t *testing.T) {
 		t.Fatalf("live message not loaded: %q", app.slots[2].texts())
 	}
 	l := app.slots[2].lines[0]
-	if l.msg == nil || l.msg.Queued || l.meta() != "" {
-		t.Fatalf("runtime drain meta = %q cache=%v, want no Q", l.meta(), l.msg.Queued)
+	if l.msg == nil || l.msg.Queue || l.meta() != "" {
+		t.Fatalf("runtime drain meta = %q cache=%v, want no Q", l.meta(), l.msg.Queue)
 	}
 }

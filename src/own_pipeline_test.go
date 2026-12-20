@@ -145,7 +145,7 @@ func TestResendMergesConsecutiveOwnMessage(t *testing.T) {
 	}{
 		{"repeats", message{Own: true, Reps: 2}, "2x 2r"},
 		{"observers", message{Own: true, Obs: 3}, "2x 3o"},
-		{"ack", message{Own: true, Acked: true}, "2x A"},
+		{"ack", message{Own: true, Ack: true}, "2x A"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app, _ := stateApp(t)

@@ -285,7 +285,7 @@ names and keys from a directory listing. Files are `0600` and replaced
 atomically. Message JSON:
 
 ```json
-{"acked":true,"confirm":["obs","reps"],"dup":2,"hops":2,"message":"hello","obs":4,"own":true,"queued":true,"replied":true,"reps":3,"scope":"#tartu","sender":"bob","timestamp":1700000000}
+{"ack":true,"confirm":["obs","reps"],"dup":2,"hops":2,"message":"hello","obs":4,"own":true,"queue":true,"reply":true,"reps":3,"scope":"#tartu","sender":"bob","timestamp":1700000000}
 ```
 
 All fields are flat and declared alphabetically, so marshaled JSON always has a
@@ -293,15 +293,15 @@ stable sorted key order. Optional fields are omitted when zero/false/nil.
 
 | JSON field | meaning |
 |---|---|
-| `acked` | our DM was ACKed |
-| `confirm` | message fields that can confirm this own send; any one clears the unconfirmed dim: `["obs","reps"]` for channel chat, `["acked"]` for plain DM chat, `["replied"]` for reply-capable request echoes; omitted when no confirmation is possible |
+| `ack` | our DM was ACKed |
+| `confirm` | message fields that can confirm this own send; any one clears the unconfirmed dim: `["obs","reps"]` for channel chat, `["ack"]` for plain DM chat, `["reply"]` for reply-capable request echoes; omitted when no confirmation is possible |
 | `dup` | number of consecutive identical messages merged into this line: absent = one occurrence, `2` = two merged, and so on |
 | `hops` | flood hops heard. Absent = never heard (broker-only), `0` = heard directly |
 | `message` | message body text |
 | `obs` | distinct MQTT observers that published the message |
 | `own` | message we sent (our echo line) |
-| `queued` | drained from the companion's offline queue at startup |
-| `replied` | our request echo got a matched reply |
+| `queue` | drained from the companion's offline queue at startup |
+| `reply` | our request echo got a matched reply |
 | `reps` | copies of our own channel message this radio heard |
 | `scope` | region label the message was sent or heard on |
 | `sender` | sender nick, contact name, or our node name |

@@ -112,14 +112,14 @@ func TestConsecutiveDedupeIgnoresDuplicateMeta(t *testing.T) {
 	app.slots[1].target = &target{kind: "channel", name: "Public", chIdx: 0}
 
 	app.addMsg(1, &message{
-		Timestamp: 100, Sender: "me", Message: "hi", Own: true, Acked: true,
+		Timestamp: 100, Sender: "me", Message: "hi", Own: true, Ack: true,
 		Confirm: []string{confirmObs}, Hops: hp(3), Obs: 1, Reps: 2,
-		Scope: "#tartu", Queued: true,
+		Scope: "#tartu", Queue: true,
 	})
 	app.addMsg(1, &message{
 		Timestamp: 200, Sender: "me", Message: "hi", Own: true,
-		Confirm: []string{confirmReps, confirmReplied}, Hops: hp(1), Obs: 4,
-		Reps: 3, Scope: "#ee", Replied: true,
+		Confirm: []string{confirmReps, confirmReply}, Hops: hp(1), Obs: 4,
+		Reps: 3, Scope: "#ee", Reply: true,
 	})
 
 	lines := app.slots[1].lines
@@ -131,7 +131,7 @@ func TestConsecutiveDedupeIgnoresDuplicateMeta(t *testing.T) {
 	if m.Dup != 2 || m.Timestamp != 100 {
 		t.Fatalf("dup/timestamp = %d/%d, want 2/100 (first line kept)", m.Dup, m.Timestamp)
 	}
-	if !m.Acked || m.Replied || !m.Own || !m.Queued {
+	if !m.Ack || m.Reply || !m.Own || !m.Queue {
 		t.Fatalf("booleans = %+v, want first line values, duplicate's replied ignored", m)
 	}
 	if got := strings.Join(m.Confirm, ","); got != "obs" {

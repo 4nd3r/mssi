@@ -317,16 +317,16 @@ func TestRequestRepliesConfirmEchoes(t *testing.T) {
 	}
 	checkPending := func(l *line, what string) {
 		t.Helper()
-		if l.msg == nil || strings.Join(l.msg.Confirm, ",") != confirmReplied {
-			t.Fatalf("%s: confirm = %v, want %q", what, l.msg, confirmReplied)
+		if l.msg == nil || strings.Join(l.msg.Confirm, ",") != confirmReply {
+			t.Fatalf("%s: confirm = %v, want %q", what, l.msg, confirmReply)
 		}
-		if l.msg.Replied || !l.unconfirmed() {
+		if l.msg.Reply || !l.unconfirmed() {
 			t.Fatalf("%s: must start dim/unreplied", what)
 		}
 	}
 	checkReplied := func(l *line, what string) {
 		t.Helper()
-		if !l.msg.Replied || l.unconfirmed() {
+		if !l.msg.Reply || l.unconfirmed() {
 			t.Fatalf("%s: must clear dim on reply", what)
 		}
 	}
@@ -441,11 +441,11 @@ func TestFailedRequestClearsPendingConfirmation(t *testing.T) {
 			t.Fatalf("%s: no echo line", verb)
 		}
 		l := app.slots[1].lines[before]
-		if strings.Join(l.msg.Confirm, ",") != confirmReplied {
+		if strings.Join(l.msg.Confirm, ",") != confirmReply {
 			t.Fatalf("%s: echo not initially confirmable: %+v", verb, l.msg)
 		}
 		runUpdates(t, app)
-		if len(l.msg.Confirm) != 0 || l.msg.Replied || l.unconfirmed() {
+		if len(l.msg.Confirm) != 0 || l.msg.Reply || l.unconfirmed() {
 			t.Fatalf("%s: failed request still pending: %+v", verb, l.msg)
 		}
 		return l
@@ -462,7 +462,7 @@ func TestFailedRequestClearsPendingConfirmation(t *testing.T) {
 		Code: companion.PushStatusResponse,
 		Data: companion.PushStatusResp{PubKeyPrefix: prefix, StatusData: []byte{1, 2, 3}},
 	})
-	if status.msg.Replied {
+	if status.msg.Reply {
 		t.Fatal("stale push marked failed request replied")
 	}
 }
@@ -475,7 +475,7 @@ func TestForgetLineCleansRequestWaiters(t *testing.T) {
 	prefix := [6]byte{9, 9, 9, 9, 9, 9}
 	l := app.addMsg(1, &message{
 		Timestamp: 1, Sender: "me", Message: "!status", Own: true,
-		Confirm: []string{confirmReplied},
+		Confirm: []string{confirmReply},
 	})
 	app.awaitReply(prefix, replyStatus, l)
 	const tag = uint32(42)
@@ -491,7 +491,7 @@ func TestForgetLineCleansRequestWaiters(t *testing.T) {
 		t.Fatalf("forgetLine left pendingReqs line: %+v (ok=%v)", req, ok)
 	}
 	app.replyReceived(prefix, replyStatus)
-	if l.msg.Replied {
+	if l.msg.Reply {
 		t.Fatal("reply after forgetLine marked trimmed line replied")
 	}
 }

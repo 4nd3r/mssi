@@ -389,7 +389,7 @@ func TestOwnDMChatUnconfirmedDimmed(t *testing.T) {
 	app.slots[1].target = &target{kind: dmKind, name: "room", prefix: [6]byte{4, 4, 4, 4, 4, 4}}
 	app.cur = 1
 	l := app.addMsg(1, &message{
-		Timestamp: 1000, Sender: "me", Message: "hi", Own: true, Confirm: []string{confirmAcked},
+		Timestamp: 1000, Sender: "me", Message: "hi", Own: true, Confirm: []string{confirmAck},
 	})
 	app.render()
 	if attrsAt(scr, 9, 0)&tcell.AttrDim == 0 || attrsAt(scr, 9, 0)&tcell.AttrBold != 0 {
@@ -419,7 +419,7 @@ func TestOwnDMChatUnconfirmedDimmed(t *testing.T) {
 	// Request echoes dim until a reply; CLI lines have no confirmation path.
 	req := app.addMsg(1, &message{
 		Timestamp: 1001, Sender: "me", Message: "!status", Own: true,
-		Confirm: []string{confirmReplied},
+		Confirm: []string{confirmReply},
 	})
 	app.slots[1].target = &target{kind: dmKind, name: "room", prefix: [6]byte{4, 4, 4, 4, 4, 4}}
 	app.slots[1].lines = []*line{req}
@@ -427,7 +427,7 @@ func TestOwnDMChatUnconfirmedDimmed(t *testing.T) {
 	if attrsAt(scr, 12, 0)&tcell.AttrDim == 0 {
 		t.Error("unreplied request echo must be dimmed")
 	}
-	req.msg.Replied = true
+	req.msg.Reply = true
 	app.render()
 	if attrsAt(scr, 12, 0)&(tcell.AttrDim|tcell.AttrBold) != 0 {
 		t.Error("replied request echo must be normal")

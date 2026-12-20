@@ -170,8 +170,8 @@ func TestSendMarksConfirmExpectation(t *testing.T) {
 	waitCommands(t, cmds, 1)
 	drainPost(t, app)
 	last := app.slots[1].lines[len(app.slots[1].lines)-1]
-	if got := strings.Join(last.msg.Confirm, ","); got != confirmAcked {
-		t.Fatalf("plain chat confirm = %q, want %q", got, confirmAcked)
+	if got := strings.Join(last.msg.Confirm, ","); got != confirmAck {
+		t.Fatalf("plain chat confirm = %q, want %q", got, confirmAck)
 	}
 
 	app.slots[1].mode = modeCLI

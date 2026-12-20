@@ -410,7 +410,7 @@ func (a *App) send(i int, text string) {
 				m.Obs = a.observerCount(key)
 				m.Confirm = []string{confirmObs, confirmReps}
 			case t.kind == dmKind && txtType == companion.TxtTypePlain:
-				m.Confirm = []string{confirmAcked}
+				m.Confirm = []string{confirmAck}
 			}
 			l := a.addMsgSrc(src, m)
 			if l == nil {
@@ -774,7 +774,7 @@ func (a *App) channelMessageFrom(idx int, ts uint32, pathLen byte, text string, 
 		Timestamp: ts,
 		Sender:    nick,
 		Message:   body,
-		Obs:       a.observerCount(key), Queued: fromCache,
+		Obs:       a.observerCount(key), Queue: fromCache,
 	})
 	if l == nil {
 		return
@@ -806,7 +806,7 @@ func (a *App) contactMessageFrom(prefix [6]byte, ts uint32, pathLen byte, txtTyp
 		a.logWarn("mesh", "no free slot: %s", chatLine(ts, a.contactName(prefix), text))
 	}
 	m := &message{Timestamp: ts, Sender: src.target.name, Message: text,
-		Queued: fromCache}
+		Queue: fromCache}
 	if pathLen != outPathUnknown {
 		h := int(pathLen & pathHashMask)
 		m.Hops = &h

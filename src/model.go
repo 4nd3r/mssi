@@ -91,7 +91,7 @@ func (l *line) metaParts() (text string, ranges [][2]int) {
 	}
 	// Own sends stay meta-less until there is evidence they got out: an ACK,
 	// a heard repeat, an MQTT observer or a duplicate.
-	if m.Own && !m.Acked && m.Reps == 0 && m.Obs == 0 && m.Dup < 2 {
+	if m.Own && !m.Ack && m.Reps == 0 && m.Obs == 0 && m.Dup < 2 {
 		return "", nil
 	}
 	var b strings.Builder
@@ -104,7 +104,7 @@ func (l *line) metaParts() (text string, ranges [][2]int) {
 	if m.Dup >= 2 {
 		add(strconv.Itoa(m.Dup) + "x")
 	}
-	if m.Acked {
+	if m.Ack {
 		add("A")
 	}
 	if m.Hops != nil {
@@ -119,7 +119,7 @@ func (l *line) metaParts() (text string, ranges [][2]int) {
 	if m.Scope != "" {
 		add(m.Scope)
 	}
-	if m.Queued {
+	if m.Queue {
 		add("Q")
 	}
 	return b.String(), nil

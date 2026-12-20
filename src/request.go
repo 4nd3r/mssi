@@ -93,7 +93,7 @@ func (a *App) trackRequest(l *line) {
 	if l == nil || l.msg == nil || len(l.msg.Confirm) > 0 {
 		return
 	}
-	l.msg.Confirm = []string{confirmReplied}
+	l.msg.Confirm = []string{confirmReply}
 	a.saveSourceMessages(l.owner)
 	a.dirty = true
 }
@@ -123,10 +123,10 @@ func (a *App) replyReceived(prefix [6]byte, kind string) {
 
 // markReplied marks a request echo as having received a matched reply.
 func (a *App) markReplied(l *line) {
-	if l == nil || l.msg == nil || l.msg.Replied {
+	if l == nil || l.msg == nil || l.msg.Reply {
 		return
 	}
-	l.msg.Replied = true
+	l.msg.Reply = true
 	a.saveSourceMessages(l.owner)
 	a.dirty = true
 }
@@ -134,7 +134,7 @@ func (a *App) markReplied(l *line) {
 // abandonRequest clears a request echo's pending confirmation after the
 // companion send failed before the request went on the air.
 func (a *App) abandonRequest(l *line) {
-	if l == nil || l.msg == nil || l.msg.Replied || len(l.msg.Confirm) == 0 {
+	if l == nil || l.msg == nil || l.msg.Reply || len(l.msg.Confirm) == 0 {
 		return
 	}
 	l.msg.Confirm = nil

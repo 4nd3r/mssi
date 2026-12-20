@@ -278,7 +278,7 @@ func TestAckCount(t *testing.T) {
 	app.markAck(l, code)
 
 	feedLogRaw(t, app, ackPacket(code, true)) // multipart ACK (multi-ack)
-	if !l.msg.Acked {
+	if !l.msg.Ack {
 		t.Fatal("multipart ACK did not mark the line")
 	}
 	feedLogRaw(t, app, ackPacket(code, false)) // plain ACK
@@ -289,7 +289,7 @@ func TestAckCount(t *testing.T) {
 	// Confirmation and repeated receptions keep it marked.
 	app.ackConfirmed(code)
 	feedLogRaw(t, app, ackPacket(code, false))
-	if !l.msg.Acked {
+	if !l.msg.Ack {
 		t.Fatal("ack flag lost")
 	}
 }
@@ -299,8 +299,8 @@ func TestAckConfirmedWithoutLog(t *testing.T) {
 	l := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "hi bob"})
 	app.markAck(l, 7)
 	app.ackConfirmed(7) // flood ACK is encrypted, only the confirmation is visible
-	if !l.msg.Acked || l.meta() != "A" {
-		t.Fatalf("ack = %v meta = %q", l.msg.Acked, l.meta())
+	if !l.msg.Ack || l.meta() != "A" {
+		t.Fatalf("ack = %v meta = %q", l.msg.Ack, l.meta())
 	}
 }
 
@@ -309,7 +309,7 @@ func TestAckBeforeEchoLine(t *testing.T) {
 	feedLogRaw(t, app, ackPacket(9, false)) // heard before the send reply creates the line
 	l := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "hi bob"})
 	app.markAck(l, 9)
-	if !l.msg.Acked {
+	if !l.msg.Ack {
 		t.Fatal("early ACK did not mark the line")
 	}
 }
@@ -327,7 +327,7 @@ func TestObserversPersist(t *testing.T) {
 }
 
 func TestObserversRightmost(t *testing.T) {
-	l := &line{msg: &message{Scope: "#tartu", Hops: hp(2), Reps: 3, Acked: true, Obs: 4}}
+	l := &line{msg: &message{Scope: "#tartu", Hops: hp(2), Reps: 3, Ack: true, Obs: 4}}
 	if got := l.meta(); got != "A 2h 3r 4o #tartu" {
 		t.Fatalf("meta = %q", got)
 	}
