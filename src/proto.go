@@ -352,15 +352,15 @@ func (a *App) send(i int, text string) {
 				break
 			}
 			if plan.set {
-				if e := a.applySendScope(plan); e != nil {
-					err = fmt.Errorf("scope: %w", e)
-					break
-				}
 				defer func() {
 					if e := a.clearSendScope(); e != nil {
 						a.post(func() { a.logWarn("scope", "clear failed: %v", e) })
 					}
 				}()
+				if e := a.applySendScope(plan); e != nil {
+					err = fmt.Errorf("scope: %w", e)
+					break
+				}
 			}
 			// Firmware answers CMD_SEND_CHANNEL_TXT_MSG with RESP_CODE_OK;
 			// other builds/docs use RESP_CODE_SENT, so accept both.
