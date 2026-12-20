@@ -649,10 +649,11 @@ func (a *App) refreshContactPath(r companion.Response) {
 		}
 		fresh := contactFromResponse(c)
 		a.post(func() {
-			oldPath := "FLOOD"
-			if old, ok := a.contactByPrefix(fresh.prefix6()); ok {
-				oldPath = old.pathString()
+			old, ok := a.contactByPrefix(fresh.prefix6())
+			if !ok {
+				return
 			}
+			oldPath := old.pathString()
 			a.setContactPath(fresh)
 			if newPath := fresh.pathString(); newPath != oldPath {
 				a.requestResultLines(fresh.prefix6(), []string{"path set from " + oldPath + " to " + newPath})

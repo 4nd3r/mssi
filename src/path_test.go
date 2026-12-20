@@ -169,3 +169,45 @@ func TestStalePathClearedByFloodSent(t *testing.T) {
 		t.Fatalf("mirror cleared unexpectedly: %+v path=%q", c, c.pathString())
 	}
 }
+
+// A PUSH_PATH_UPDATED for a contact not in the local list must not report a
+// path change or open a slot.
+func TestPathUpdatedPushUnknownContact(t *testing.T) {
+	host, dev := net.Pipe()
+	defer host.Close()
+	defer dev.Close()
+	link := NewLink(host)
+	go link.Run()
+
+	reply := contactPathFrame(t, 3, "unknown", []byte{0xaa, 0xbb}, meshcore.MakePathLen(1, 2))
+	go func() {
+		parser := companion.NewFrameParser()
+		buf := make([]byte, 512)
+		for {
+			n, err := dev.Read(buf)
+			if err != nil {
+				return
+			}
+			for _, f := range parser.Feed(buf[:n]) {
+				if len(f.Data) == 0 || f.Data[0] != companion.CmdGetContactByKey {
+					continue
+				}
+				dev.Write(reply)
+			}
+		}
+	}()
+
+	app := testApp()
+	app.link = link
+	app.cur = 0
+	app.handlePush(companion.Response{
+		Code: companion.PushPathUpdated,
+		Data: companion.PushPathUpdatedResponse{PublicKey: pub(3)},
+	})
+	runUpdates(t, app)
+	for i := range app.slots {
+		if len(app.slots[i].lines) != 0 {
+			t.Fatalf("slot %d got lines for unknown contact: %q", i, app.slots[i].texts())
+		}
+	}
+}
