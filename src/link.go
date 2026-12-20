@@ -211,6 +211,8 @@ func (l *Link) Request(payload []byte, timeout time.Duration, accept ...byte) (r
 		}
 		return r, nil
 	case <-timer.C:
+		// A late response after a timeout could satisfy the next request;
+		// mark the link dead rather than risk mismatched responses.
 		te := timeoutError{cmd: payload[0]}
 		l.fail(te)
 		return result{}, te
@@ -296,6 +298,7 @@ func (l *Link) Collect(payload []byte, timeout time.Duration, terms []byte, acce
 			}
 			out = append(out, r)
 		case <-timer.C:
+			// Timeout desynchronizes the request/response match; fail the link.
 			te := timeoutError{cmd: payload[0]}
 			l.fail(te)
 			return out, te

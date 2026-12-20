@@ -31,6 +31,8 @@ func (l *instanceLock) Close() error {
 	if l == nil || l.f == nil {
 		return nil
 	}
+	// Clear the PID while still holding the lock so a clean exit leaves no
+	// stale PID for the next acquisition to signal.
 	_ = l.f.Truncate(0)
 	err := syscall.Flock(int(l.f.Fd()), syscall.LOCK_UN)
 	if cerr := l.f.Close(); err == nil {
@@ -100,6 +102,9 @@ func (d dirs) acquireInstanceWith(device string, pid int, timeout, poll time.Dur
 		deadline := time.Now().Add(timeout)
 		for err != nil {
 			if !signaled {
+				// Wait one poll interval before reading a busy file so a new
+				// owner that just acquired the lock can write its PID instead
+				// of leaving a prior run's stale value for us to signal.
 				if poll > 0 {
 					time.Sleep(poll)
 				}

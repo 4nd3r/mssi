@@ -309,6 +309,10 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 	}
 	src := a.sourceForChannel(obs.key.ch)
 	if rec.line == nil {
+		// Never suppress broker-only messages by sender name: channel names are
+		// unauthenticated and other nodes may share ours. An observation of our
+		// own send arriving before its echo can merge/count early; that rare
+		// ambiguity is accepted rather than tracking pending sends.
 		if i := a.autoBindSource(src); i < 0 && !a.sourceManual(src) {
 			a.logWarn("mesh", "no free slot: %s", a.formatChannel(obs.key.ts, obs.sender+": "+obs.text))
 		}

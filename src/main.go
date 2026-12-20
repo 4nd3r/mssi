@@ -89,6 +89,8 @@ func main() {
 	app.logInfo("link", "connecting to %s", target)
 	app.render()                     // show "connecting" while Init waits for the device
 	app.logInfo("link", "connected") // transport is open; Init reads device state next
+	// Run Init off the main goroutine so SIGTERM during startup closes the
+	// link and aborts promptly; wait for Init to return before cleanup.
 	initDone := make(chan error, 1)
 	go func() { initDone <- app.Init() }()
 	select {

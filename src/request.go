@@ -84,6 +84,10 @@ const (
 	replyDiscovery = "discovery"
 )
 
+// maxPendingRepliesPerKey bounds queued waiters for overlapping prefix/kind
+// requests; evicted echoes have their Confirm list cleared.
+const maxPendingRepliesPerKey = 32
+
 // pendingReplyKey identifies a prefix-correlated reply waiter.
 type pendingReplyKey struct {
 	prefix [6]byte
@@ -111,7 +115,7 @@ func (a *App) awaitReply(prefix [6]byte, kind string, l *line) {
 	}
 	key := pendingReplyKey{prefix: prefix, kind: kind}
 	lines := a.pendingReplies[key]
-	if len(lines) >= 32 {
+	if len(lines) >= maxPendingRepliesPerKey {
 		a.abandonRequest(lines[0])
 		lines = lines[1:]
 	}
@@ -604,6 +608,8 @@ func (a *App) writeContactPath(c contact, pathLen byte, path []byte) error {
 	if err != nil {
 		return err
 	}
+	// Serialize the read-modify-write pair with reset path updates so two
+	// concurrent commands cannot interleave their GetContact/AddUpdateContact.
 	a.pathMu.Lock()
 	defer a.pathMu.Unlock()
 	res, err := a.rfRequest(

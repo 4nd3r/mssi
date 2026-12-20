@@ -282,7 +282,10 @@ state file is named `md5(device_public_key + kind + source)`: kind is `prompt`
 (one entry per line) or `messages` (JSON array). Source is the channel PSK, the
 contact public key, or the device key for the control slot. The hash hides the
 names and keys from a directory listing. Files are `0600` and replaced
-atomically. Message JSON:
+atomically. An unreadable or malformed state file (including an older message
+file with a numeric `dup` count) is logged as `WARN`, renamed to
+`<file>.YYMMDDHHMM`, and a fresh file is started. State schema changes are not
+migrated. Message JSON:
 
 ```json
 {"ack":true,"confirm":["obs","reps"],"dup":[1700000005],"message":"hello","obs":4,"own":true,"queue":true,"reply":true,"reps":3,"scope":"#tartu","sender":"bob","timestamp":1700000000}

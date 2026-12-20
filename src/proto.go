@@ -366,6 +366,8 @@ func (a *App) send(i int, text string) {
 		return
 	}
 
+	// Chain goroutines by submission order: goroutine scheduling must not
+	// reorder simultaneous sends on the wire.
 	prevSend := a.sendPrev
 	turn := make(chan struct{})
 	a.sendPrev = turn
