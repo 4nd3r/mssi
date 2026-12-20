@@ -248,9 +248,20 @@ func (c *scopeConfig) decodeScopes(dec *json.Decoder) error {
 			c.add(name, nil, false)
 			continue
 		}
-		var channels []string
-		if err := json.Unmarshal(raw, &channels); err != nil {
+		var raws []json.RawMessage
+		if err := json.Unmarshal(raw, &raws); err != nil {
 			return err
+		}
+		channels := make([]string, 0, len(raws))
+		for _, rc := range raws {
+			if bytes.Equal(bytes.TrimSpace(rc), []byte("null")) {
+				return fmt.Errorf("config: scope %q channel must be a string", name)
+			}
+			var ch string
+			if err := json.Unmarshal(rc, &ch); err != nil {
+				return fmt.Errorf("config: scope %q channel: %w", name, err)
+			}
+			channels = append(channels, ch)
 		}
 		c.add(name, channels, true)
 	}

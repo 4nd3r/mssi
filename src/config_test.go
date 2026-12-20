@@ -137,6 +137,12 @@ func TestLoadConfigRejectsTrailingData(t *testing.T) {
 	}
 }
 
+func TestLoadConfigRejectsNullChannel(t *testing.T) {
+	if _, err := loadScopeConfig(writeConfig(t, `{"scopes": {"#x": [null]}}`)); err == nil {
+		t.Fatal("null channel entry must be rejected")
+	}
+}
+
 func TestLoadConfigMissing(t *testing.T) {
 	cfg := mustConfig(t, filepath.Join(t.TempDir(), "nope"))
 	if len(cfg.known) != 0 || len(cfg.byChan) != 0 {
