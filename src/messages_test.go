@@ -825,3 +825,12 @@ func TestRequestLinesPersist(t *testing.T) {
 		t.Fatalf("history = %+v", msgs)
 	}
 }
+
+func TestSendFailureText(t *testing.T) {
+	if got := sendFailureText(timeoutError{cmd: 0x03}); !strings.HasPrefix(got, "send result unknown: timeout waiting for reply") {
+		t.Fatalf("timeout text = %q", got)
+	}
+	if got := sendFailureText(fmt.Errorf("scope: cannot resolve")); got != "not sent: scope: cannot resolve" {
+		t.Fatalf("failure text = %q", got)
+	}
+}

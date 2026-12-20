@@ -27,6 +27,17 @@ type waiter struct {
 	done  chan struct{}
 }
 
+type timeoutError struct{ cmd byte }
+
+func (e timeoutError) Error() string {
+	return fmt.Sprintf("timeout waiting for reply to cmd 0x%02x", e.cmd)
+}
+
+func isTimeoutError(err error) bool {
+	var te timeoutError
+	return errors.As(err, &te)
+}
+
 func (w *waiter) accepts(code byte) bool {
 	_, ok := w.codes[code]
 	return ok
@@ -182,7 +193,7 @@ func (l *Link) Request(payload []byte, timeout time.Duration, accept ...byte) (r
 		}
 		return r, nil
 	case <-timer.C:
-		return result{}, fmt.Errorf("timeout waiting for reply to cmd 0x%02x", payload[0])
+		return result{}, timeoutError{cmd: payload[0]}
 	case <-l.Done:
 		return result{}, errors.New("link closed")
 	}
@@ -264,7 +275,7 @@ func (l *Link) Collect(payload []byte, timeout time.Duration, terms []byte, acce
 			}
 			out = append(out, r)
 		case <-timer.C:
-			return out, fmt.Errorf("timeout waiting for reply to cmd 0x%02x", payload[0])
+			return out, timeoutError{cmd: payload[0]}
 		case <-l.Done:
 			return out, errors.New("link closed")
 		}

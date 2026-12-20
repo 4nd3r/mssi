@@ -305,6 +305,15 @@ func (a *App) rfRequest(payload []byte, timeout time.Duration, accept ...byte) (
 	return a.link.Request(payload, timeout, accept...)
 }
 
+// sendFailureText distinguishes a send timeout (the radio may have transmitted)
+// from a send that failed before going on the air.
+func sendFailureText(err error) string {
+	if isTimeoutError(err) {
+		return "send result unknown: " + err.Error()
+	}
+	return "not sent: " + err.Error()
+}
+
 // send transmits text to the slot's target and echoes it into the source.
 //
 // All slot/contact state is read here, on the UI goroutine; the goroutine below
@@ -392,7 +401,7 @@ func (a *App) send(i int, text string) {
 		}
 		if err != nil {
 			a.post(func() {
-				a.addSlotMessageSrc(src, a.self, "not sent: "+err.Error(), false)
+				a.addSlotMessageSrc(src, a.self, sendFailureText(err), false)
 			})
 			return
 		}
