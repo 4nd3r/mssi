@@ -154,3 +154,24 @@ func TestInstanceLockStaleFileOverwritten(t *testing.T) {
 	}
 	lock.Close()
 }
+
+func TestInstanceCloseClearsPID(t *testing.T) {
+	d := dirs{runtime: filepath.Join(t.TempDir(), "mssi")}
+	if err := os.MkdirAll(d.runtime, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock, _, err := d.acquireInstanceWith("dev", 4321, 0, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(d.runtimeFile("dev"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) != 0 {
+		t.Fatalf("pid file after close = %q, want empty", b)
+	}
+}

@@ -31,6 +31,7 @@ func (l *instanceLock) Close() error {
 	if l == nil || l.f == nil {
 		return nil
 	}
+	_ = l.f.Truncate(0)
 	err := syscall.Flock(int(l.f.Fd()), syscall.LOCK_UN)
 	if cerr := l.f.Close(); err == nil {
 		err = cerr
@@ -99,6 +100,9 @@ func (d dirs) acquireInstanceWith(device string, pid int, timeout, poll time.Dur
 		deadline := time.Now().Add(timeout)
 		for err != nil {
 			if !signaled {
+				if poll > 0 {
+					time.Sleep(poll)
+				}
 				if _, serr := f.Seek(0, io.SeekStart); serr == nil {
 					if p := readInstancePID(f); p > 0 {
 						oldPID = p
