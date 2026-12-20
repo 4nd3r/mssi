@@ -26,15 +26,15 @@ const (
 	transportBLE
 )
 
-// classifyTransport maps a target argument to its transport without opening it.
+// classifyTransport maps a target argument to its transport without opening it:
+// an absolute path is serial, a 6-octet colon-separated hex MAC is BLE, and
+// anything else is a TCP hostname with optional port.
 func classifyTransport(arg string) transportKind {
 	switch {
+	case strings.HasPrefix(arg, "/"):
+		return transportSerial
 	case macRE.MatchString(arg):
 		return transportBLE
-	case strings.HasPrefix(arg, "/dev/"),
-		strings.HasPrefix(arg, "COM"),
-		strings.Contains(arg, "tty"):
-		return transportSerial
 	}
 	return transportTCP
 }
@@ -58,7 +58,7 @@ func deviceAddr(target string) string {
 
 // openTransport turns the single CLI argument into a byte stream.
 //
-//	/dev/ttyACM0, COM7, anything tty-ish  -> serial 115200
+//	/dev/ttyACM0, /dev/serial/by-id/…     -> serial 115200 (absolute path)
 //	aa:bb:cc:dd:ee:ff                     -> BLE (not yet implemented)
 //	host or host:port                     -> TCP (default port 5000)
 func openTransport(arg string) (io.ReadWriteCloser, error) {

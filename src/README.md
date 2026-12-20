@@ -249,7 +249,7 @@ entries are known-only labels for regions whose traffic occasionally arrives.
 
 | key | value | behaviour |
 |---|---|---|
-| `device` | string | default target when no argument is given. The argument wins. Any serial path works, including stable `/dev/serial/by-id/…` paths across replugging |
+| `device` | string | default target when no argument is given. The argument wins. Absolute paths are serial ports, six-octet colon-separated hex MACs are BLE, and anything else is a TCP host with optional port; stable `/dev/serial/by-id/…` paths survive replugging |
 | `open` | list of queries | slots opened and pinned at startup, in list order. A slot opens only for a unique match |
 | `manual` | list of queries | sources that never open a slot on their own, with no window and no activity. Messages and history are still collected, and no slot key is reserved. Ignored for auto-open when the same entry is also in `open`. Open explicitly with `o`, silence with `ctrl+d` |
 | `mqtt` | broker address | observer broker `host[:port]`, default port 1883, anonymous. A non-empty `MSSI_MQTT` environment variable always overrides this value |
