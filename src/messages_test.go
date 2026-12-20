@@ -632,6 +632,33 @@ func TestChannelSendUsesScopeOverride(t *testing.T) {
 	}
 }
 
+func TestRFRequestWaitsForSendLock(t *testing.T) {
+	app, cmds := scopeTestApp(t)
+	app.sendMu.Lock()
+	done := make(chan error, 1)
+	go func() {
+		_, err := app.rfRequest([]byte{companion.CmdLogout}, time.Second, companion.RespOk, companion.RespErr)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		app.sendMu.Unlock()
+		t.Fatalf("rfRequest returned while send lock held: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if got := len(cmds()); got != 0 {
+		app.sendMu.Unlock()
+		t.Fatalf("request command sent while send lock held: %d", got)
+	}
+	app.sendMu.Unlock()
+	if err := <-done; err != nil {
+		t.Fatalf("rfRequest error = %v", err)
+	}
+	if got := waitCommands(t, cmds, 1); len(got) != 1 {
+		t.Fatalf("commands = %d, want 1", len(got))
+	}
+}
+
 func TestChannelSendDefaultScopeNoCommands(t *testing.T) {
 	app, cmds := scopeTestApp(t)
 	app.slots[1].target = &target{kind: "channel", name: "mesh", chIdx: 2}

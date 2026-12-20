@@ -297,6 +297,14 @@ func (a *App) fetchContacts() ([]contact, error) {
 	return out, nil
 }
 
+// rfRequest serializes a request-mode RF request with channel/DM sends so a
+// temporary flood scope override cannot leak into the request.
+func (a *App) rfRequest(payload []byte, timeout time.Duration, accept ...byte) (result, error) {
+	a.sendMu.Lock()
+	defer a.sendMu.Unlock()
+	return a.link.Request(payload, timeout, accept...)
+}
+
 // send transmits text to the slot's target and echoes it into the source.
 //
 // All slot/contact state is read here, on the UI goroutine; the goroutine below

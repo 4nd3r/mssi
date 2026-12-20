@@ -258,7 +258,7 @@ func (a *App) doLogin(s *slot, password string, l *line) {
 	prefix := c.prefix6()
 	a.awaitReply(prefix, replyLogin, l)
 	go func() {
-		res, err := a.link.Request(
+		res, err := a.rfRequest(
 			companion.SendLoginCommand{PublicKey: c.Pub, Password: pw}.ToBytes(),
 			10*time.Second, companion.RespSent, companion.RespErr)
 		if err != nil {
@@ -306,7 +306,7 @@ func (a *App) doStatus(s *slot, l *line) {
 	prefix := c.prefix6()
 	a.awaitReply(prefix, replyStatus, l)
 	go func() {
-		res, err := a.link.Request(
+		res, err := a.rfRequest(
 			companion.SendStatusReqCommand{PublicKey: c.Pub}.ToBytes(),
 			10*time.Second, companion.RespSent, companion.RespErr)
 		if err != nil {
@@ -334,7 +334,7 @@ func (a *App) doTelemetry(s *slot, l *line) {
 	prefix := c.prefix6()
 	a.awaitReply(prefix, replyTelemetry, l)
 	go func() {
-		res, err := a.link.Request(
+		res, err := a.rfRequest(
 			companion.SendTelemetryReqCommand{PublicKey: c.Pub}.ToBytes(),
 			10*time.Second, companion.RespSent, companion.RespErr)
 		if err != nil {
@@ -361,7 +361,7 @@ func (a *App) doLogout(s *slot) {
 	}
 	prefix := c.prefix6()
 	go func() {
-		_, err := a.link.Request(
+		_, err := a.rfRequest(
 			companion.LogoutCommand{PublicKey: c.Pub}.ToBytes(),
 			10*time.Second, companion.RespOk, companion.RespErr)
 		if err != nil {
@@ -420,7 +420,7 @@ func (a *App) doBinaryReq(s *slot, label string, reqData []byte, offset uint16, 
 	prefix := c.prefix6()
 	a.trackRequest(l)
 	go func() {
-		res, err := a.link.Request(
+		res, err := a.rfRequest(
 			companion.SendBinaryReqCommand{PublicKey: c.Pub, RequestData: reqData}.ToBytes(),
 			10*time.Second, companion.RespSent, companion.RespErr)
 		if err != nil {
@@ -488,7 +488,7 @@ func (a *App) doAnonReq(s *slot, label string, reqType byte, l *line) {
 	prefix := c.prefix6()
 	a.trackRequest(l)
 	go func() {
-		res, err := a.link.Request(
+		res, err := a.rfRequest(
 			companion.SendAnonReqCommand{PublicKey: c.Pub, RequestData: data}.ToBytes(),
 			10*time.Second, companion.RespSent, companion.RespErr)
 		if err != nil {
@@ -562,7 +562,7 @@ func parsePathSpec(spec string) (byte, []byte, error) {
 // fields are preserved.
 func (a *App) writeContactPath(c contact, pathLen byte, path []byte) error {
 	pathLen = canonicalPathLen(pathLen)
-	res, err := a.link.Request(
+	res, err := a.rfRequest(
 		companion.GetContactByKeyCommand{PublicKey: c.Pub}.ToBytes(),
 		5*time.Second, companion.RespContact, companion.RespErr)
 	if err != nil {
@@ -578,7 +578,7 @@ func (a *App) writeContactPath(c contact, pathLen byte, path []byte) error {
 		LastAdvert: cr.LastAdvert, Latitude: cr.AdvertLatitude,
 		Longitude: cr.AdvertLongitude, LastModified: cr.LastModified,
 	}
-	_, err = a.link.Request(upd.ToBytes(), 5*time.Second, companion.RespOk, companion.RespErr)
+	_, err = a.rfRequest(upd.ToBytes(), 5*time.Second, companion.RespOk, companion.RespErr)
 	return err
 }
 
@@ -606,7 +606,7 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 		a.pathApply[prefix] = true
 		a.awaitReply(prefix, replyDiscovery, l)
 		go func() {
-			_, err := a.link.Request(
+			_, err := a.rfRequest(
 				companion.SendPathDiscoveryReqCommand{PublicKey: c.Pub}.ToBytes(),
 				10*time.Second, companion.RespSent, companion.RespErr)
 			if err != nil {
@@ -626,7 +626,7 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 	if strings.EqualFold(arg, "r") {
 		delete(a.pathApply, prefix)
 		go func() {
-			_, err := a.link.Request(
+			_, err := a.rfRequest(
 				companion.ResetPathCommand{PublicKey: c.Pub}.ToBytes(),
 				5*time.Second, companion.RespOk, companion.RespErr)
 			if err != nil {
@@ -645,7 +645,7 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 	if strings.EqualFold(arg, "a") {
 		delete(a.pathApply, prefix)
 		go func() {
-			res, err := a.link.Request(
+			res, err := a.rfRequest(
 				companion.GetAdvertPathCommand{PublicKey: c.Pub}.ToBytes(),
 				5*time.Second, companion.RespAdvertPath, companion.RespErr)
 			if err != nil {
@@ -753,7 +753,7 @@ func (a *App) doDiscover(s *slot, l *line) {
 	delete(a.pathApply, prefix) // informative only: never apply the reply path
 	a.awaitReply(prefix, replyDiscovery, l)
 	go func() {
-		_, err := a.link.Request(
+		_, err := a.rfRequest(
 			companion.SendPathDiscoveryReqCommand{PublicKey: c.Pub}.ToBytes(),
 			10*time.Second, companion.RespSent, companion.RespErr)
 		if err != nil {
