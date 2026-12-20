@@ -942,7 +942,7 @@ func (a *App) formatBinaryReply(label string, data []byte, offset uint16) []stri
 	raw := []string{strings.ToUpper(hex.EncodeToString(data))}
 	switch label {
 	case "acl":
-		if len(data) > 0 && len(data) < 7 {
+		if len(data) > 0 && len(data)%7 != 0 {
 			return raw
 		}
 		entries, err := meshcore.ParseAccessListReply(data)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/binary"
+	"encoding/hex"
 	"net"
 	"strings"
 	"testing"
@@ -1343,5 +1344,17 @@ func TestPathDiscoveryApplies(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("slot = %q, want %q", got, want)
 		}
+	}
+}
+
+func TestFormatBinaryReplyTruncatedACL(t *testing.T) {
+	app := testApp()
+	data := append(meshcore.BuildAccessListReply([]meshcore.ACLEntry{
+		{Prefix: [6]byte{1, 1, 1, 1, 1, 1}, Permissions: meshcore.PermACLAdmin},
+	}), 0x01)
+	got := app.formatBinaryReply("acl", data, 0)
+	want := strings.ToUpper(hex.EncodeToString(data))
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("truncated ACL reply = %q, want raw hex %q", got, want)
 	}
 }
