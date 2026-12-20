@@ -104,20 +104,16 @@ func (a *App) markAck(l *line, code uint32) {
 	if l == nil || l.msg == nil {
 		return
 	}
-	oldRows := a.lineRows(l)
-	changed := false
 	if a.earlyAck[code] {
 		delete(a.earlyAck, code)
 		if !l.msg.Ack {
+			oldRows := a.lineRows(l)
 			l.msg.Ack = true
-			changed = true
-		}
-	}
-	if l.msg.Ack {
-		if changed {
 			a.saveSourceMessages(l.owner)
 			a.adjustScrolledLineFor(l.owner, l, oldRows)
 		}
+	}
+	if l.msg.Ack {
 		return
 	}
 	if a.pendingAck == nil {
@@ -130,9 +126,6 @@ func (a *App) markAck(l *line, code uint32) {
 		}
 	}
 	a.pendingAck[code] = l
-	if changed {
-		a.saveSourceMessages(l.owner)
-	}
 }
 
 // ackConfirmed handles PUSH_CODE_SEND_CONFIRMED for one of our DMs.
