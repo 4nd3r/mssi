@@ -182,10 +182,10 @@ type App struct {
 	input  []rune
 	curPos int
 
-	sendMu   sync.Mutex   // serializes sends so a scope override cannot interleave
+	sendMu   sync.Mutex    // serializes sends so a scope override cannot interleave
 	sendPrev chan struct{} // completion turn of the previously submitted send
-	pathMu   sync.Mutex   // serializes contact path read-modify-write updates
-	updates  *updateQueue // closures posted by background work, applied in order
+	pathMu   sync.Mutex    // serializes contact path read-modify-write updates
+	updates  *updateQueue  // closures posted by background work, applied in order
 
 	target string       // device path or address as given on the command line
 	mqtt   atomic.Int32 // MQTT broker state: mqttConnecting/Up
@@ -209,7 +209,7 @@ type App struct {
 	debug     bool            // show DEBUG log lines (config "debug")
 	debugMods map[string]bool // if debug is false, show only these debug modules
 	// draining is true while a message-drain goroutine is running (UI-owned).
-	draining  bool
+	draining   bool
 	drainAgain bool // a MSG_WAITING push arrived while draining
 
 	lastStateErr string // last persistence error shown, to avoid repeating it
@@ -220,14 +220,14 @@ type App struct {
 	defScope string // device default scope name, shown for unassigned channels
 	defKey   []byte // device default scope key (16 bytes), if any
 
-	sentChan       map[chanKey]*line         // our own channel sends, by channel and timestamp
-	sentAt         map[chanKey]uint32        // local unix time each sentChan key was added
-	pendingReqs    map[uint32]pendingRequest // binary/anon requests by RESP_SENT tag
-	pendingReqSeq  uint64                    // insertion sequence for pendingReqs eviction
-	earlyReqs      map[uint32][]byte         // binary replies that beat tag registration
-	earlyReqAt     map[uint32]uint32         // local unix time each earlyReqs entry arrived
-	consumedReqs   map[uint32]uint32         // tags already matched, ignore duplicate replies
-	pathApply      map[[6]byte]*line            // bare "path" discovery: apply reply path
+	sentChan       map[chanKey]*line           // our own channel sends, by channel and timestamp
+	sentAt         map[chanKey]uint32          // local unix time each sentChan key was added
+	pendingReqs    map[uint32]pendingRequest   // binary/anon requests by RESP_SENT tag
+	pendingReqSeq  uint64                      // insertion sequence for pendingReqs eviction
+	earlyReqs      map[uint32][]byte           // binary replies that beat tag registration
+	earlyReqAt     map[uint32]uint32           // local unix time each earlyReqs entry arrived
+	consumedReqs   map[uint32]uint32           // tags already matched, ignore duplicate replies
+	pathApply      map[[6]byte]*line           // bare "path" discovery: apply reply path
 	pendingReplies map[pendingReplyKey][]*line // prefix-correlated replies (login/status/telemetry/discovery)
 	chanMeta       map[chanKey]*chanRec
 	observers      map[chanKey]map[string]bool // MQTT observers per channel message

@@ -58,9 +58,9 @@ type Link struct {
 	Events chan companion.Response
 	Done   chan struct{}
 
-	closeOnce  sync.Once
-	doneOnce   sync.Once
-	runDone    chan struct{}
+	closeOnce   sync.Once
+	doneOnce    sync.Once
+	runDone     chan struct{}
 	runDoneOnce sync.Once
 }
 
