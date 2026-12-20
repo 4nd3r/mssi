@@ -222,11 +222,16 @@ func sameSenderContent(l *line, sender, text string) bool {
 // mergeConsecutive folds a duplicate message into the source's last line: the
 // existing line and its meta stay as they are, only the count changes.
 func (a *App) mergeConsecutive(src *source, l *line) *line {
+	oldRows := a.lineRows(l)
 	if l.msg.Dup < 2 {
 		l.msg.Dup = 2
 	} else {
 		l.msg.Dup++
 	}
+	if i, _ := a.slotForSource(src); i >= 0 && i != a.cur {
+		a.slots[i].activity = true
+	}
+	a.adjustScrolledLineFor(src, l, oldRows)
 	a.dirty = true
 	a.saveSourceMessages(src)
 	return l

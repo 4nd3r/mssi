@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/OwlShack/meshcore-go"
+	"github.com/gdamore/tcell/v2"
 )
 
 // A channel message seen on the broker (and persisted) must not be duplicated
@@ -316,5 +317,38 @@ func TestConsecutiveDedupeRequestMode(t *testing.T) {
 	}
 	if l := app.slots[1].lines[2]; l.msg.Dup != 0 || l.meta() != "" {
 		t.Fatalf("separated line = %+v meta %q, want no dup", l.msg, l.meta())
+	}
+}
+
+// A merged duplicate flags activity and keeps the scroll position anchored when
+// making dup visible changes the line's wrapped height.
+func TestConsecutiveDedupeMarksActivityAndAnchorsScroll(t *testing.T) {
+	scr := tcell.NewSimulationScreen("UTF-8")
+	if err := scr.Init(); err != nil {
+		t.Fatal(err)
+	}
+	scr.SetSize(20, 6)
+	app := testApp()
+	app.scr = scr
+	app.cur = 0
+	app.slots[1].target = &target{kind: "channel", name: "Public", chIdx: 0}
+	body := strings.Repeat("x", 40)
+	app.addMsg(1, &message{Timestamp: 100, Sender: "bob", Message: body})
+	app.slots[1].activity = false
+	oldRows := app.lineRows(app.slots[1].lines[0])
+	app.slots[1].off = 2
+
+	app.addMsg(1, &message{Timestamp: 101, Sender: "bob", Message: body})
+	if len(app.slots[1].lines) != 1 || app.slots[1].lines[0].msg.Dup != 2 {
+		t.Fatalf("duplicate was not merged into one line with dup 2")
+	}
+	if !app.slots[1].activity {
+		t.Fatal("duplicate in background slot did not flag activity")
+	}
+	if newRows := app.lineRows(app.slots[1].lines[0]); newRows != oldRows+1 {
+		t.Fatalf("wrapped rows = %d, want %d for scroll anchoring test", newRows, oldRows+1)
+	}
+	if app.slots[1].off != 3 {
+		t.Fatalf("scroll offset = %d, want 3 after row count grew by one", app.slots[1].off)
 	}
 }
