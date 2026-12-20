@@ -1,3 +1,5 @@
+// Request-mode protocol operations: request dispatch, binary/anon requests,
+// reply routing, path commands and request confirmation.
 package main
 
 import (
