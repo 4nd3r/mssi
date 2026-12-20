@@ -38,7 +38,8 @@ type chanRec struct {
 	line     *line
 	skipMeta bool // duplicate key merged into an earlier line: observers/repeats only
 	scope    string
-	copies   int // RX-log copies awaiting a line to attach to
+	copies   int    // RX-log copies awaiting a line to attach to
+	at       uint32 // local unix time when this record was created
 }
 
 // chanRec returns the record for a message, creating it on demand.
@@ -48,8 +49,13 @@ func (a *App) chanRec(key chanKey) *chanRec {
 	}
 	r := a.chanMeta[key]
 	if r == nil {
-		r = &chanRec{}
+		if len(a.chanMeta) >= 512 {
+			a.pruneMetaTo(511)
+		}
+		r = &chanRec{at: uint32(time.Now().Unix())}
 		a.chanMeta[key] = r
+	} else if r.at == 0 {
+		r.at = uint32(time.Now().Unix())
 	}
 	return r
 }
@@ -82,7 +88,14 @@ func (a *App) trackSent(key chanKey, l *line) {
 	if a.sentChan == nil {
 		a.sentChan = make(map[chanKey]*line)
 	}
+	if a.sentAt == nil {
+		a.sentAt = make(map[chanKey]uint32)
+	}
+	if _, exists := a.sentChan[key]; !exists && len(a.sentChan) >= 512 {
+		a.pruneMetaTo(511)
+	}
 	a.sentChan[key] = l
+	a.sentAt[key] = uint32(time.Now().Unix())
 }
 
 // markAck ties an expected ACK to the echoed line of our DM. If an ACK was
@@ -292,21 +305,51 @@ func (a *App) applyChanRec(rec *chanRec) {
 	}
 }
 
-// pruneMeta forgets records older than ten minutes once the maps grow.
-func (a *App) pruneMeta() {
+// pruneMeta forgets records idle longer than ten minutes and keeps the maps
+// bounded by local arrival time rather than sender timestamps.
+func (a *App) pruneMeta() { a.pruneMetaTo(512) }
+
+func (a *App) pruneMetaTo(limit int) {
 	now := uint32(time.Now().Unix())
-	if len(a.chanMeta) > 512 {
-		for k := range a.chanMeta {
-			if now > k.ts+600 {
-				delete(a.chanMeta, k)
-			}
+	for k, rec := range a.chanMeta {
+		if rec.at > 0 && now > rec.at+600 {
+			delete(a.chanMeta, k)
 		}
 	}
-	if len(a.sentChan) > 512 {
-		for k := range a.sentChan {
-			if now > k.ts+600 {
-				delete(a.sentChan, k)
+	for k := range a.sentChan {
+		if at := a.sentAt[k]; at > 0 && now > at+600 {
+			delete(a.sentChan, k)
+			delete(a.sentAt, k)
+		}
+	}
+	for len(a.chanMeta) > limit {
+		var oldest chanKey
+		oldestAt := ^uint32(0)
+		found := false
+		for k, rec := range a.chanMeta {
+			if !found || rec.at < oldestAt {
+				oldest, oldestAt, found = k, rec.at, true
 			}
 		}
+		if !found {
+			break
+		}
+		delete(a.chanMeta, oldest)
+	}
+	for len(a.sentChan) > limit {
+		var oldest chanKey
+		oldestAt := uint32(0)
+		found := false
+		for k := range a.sentChan {
+			at := a.sentAt[k]
+			if !found || at < oldestAt {
+				oldest, oldestAt, found = k, at, true
+			}
+		}
+		if !found {
+			break
+		}
+		delete(a.sentChan, oldest)
+		delete(a.sentAt, oldest)
 	}
 }

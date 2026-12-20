@@ -279,3 +279,37 @@ func TestLinkWriteErrorMarksDead(t *testing.T) {
 		t.Fatal("dead link accepted another request")
 	}
 }
+
+func TestPruneMetaAndObserversUseLocalTime(t *testing.T) {
+	now := uint32(time.Now().Unix())
+	app := testApp()
+	app.chanMeta = make(map[chanKey]*chanRec)
+	for i := 0; i < 512; i++ {
+		k := chanKey{ch: i, ts: 1, sender: "bob", text: "x"}
+		app.chanMeta[k] = &chanRec{at: now}
+	}
+	newKey := chanKey{ch: 999, ts: 1, sender: "bob", text: "y"}
+	r := app.chanRec(newKey)
+	if app.chanMeta[newKey] != r || len(app.chanMeta) > 512 {
+		t.Fatalf("new old-timestamp key missing or map unbounded: len=%d", len(app.chanMeta))
+	}
+
+	app.observers = make(map[chanKey]map[string]bool)
+	app.observerAt = make(map[chanKey]uint32)
+	for i := 0; i < 512; i++ {
+		k := chanKey{ch: i, ts: 1, sender: "bob", text: "x"}
+		app.observers[k] = map[string]bool{"o": true}
+		app.observerAt[k] = now
+	}
+	app.pruneObservers()
+	if len(app.observers) != 511 {
+		t.Fatalf("observers len = %d, want room for new key", len(app.observers))
+	}
+	old := chanKey{ch: 1000, ts: 1, sender: "bob", text: "z"}
+	app.observers[old] = map[string]bool{"o": true}
+	app.observerAt[old] = now - 601
+	app.pruneObservers()
+	if _, ok := app.observers[old]; ok {
+		t.Fatal("expired local observer set was not pruned")
+	}
+}

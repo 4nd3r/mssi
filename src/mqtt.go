@@ -248,9 +248,13 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 	}
 	set := a.observers[obs.key]
 	if set == nil {
+		a.pruneObservers()
 		set = make(map[string]bool)
 		a.observers[obs.key] = set
-		a.pruneObservers()
+		if a.observerAt == nil {
+			a.observerAt = make(map[chanKey]uint32)
+		}
+		a.observerAt[obs.key] = uint32(time.Now().Unix())
 	}
 	newObserver := !set[obs.observer]
 	set[obs.observer] = true
@@ -329,16 +333,33 @@ func (a *App) observerCount(key chanKey) int {
 	return 0
 }
 
-// pruneObservers forgets observation sets older than ten minutes once the map
-// grows, so a busy broker cannot leak memory.
+// pruneObservers forgets observation sets idle longer than ten minutes and
+// caps the map by local arrival time, so a busy broker cannot leak memory.
 func (a *App) pruneObservers() {
 	if len(a.observers) < 512 {
 		return
 	}
 	now := uint32(time.Now().Unix())
 	for k := range a.observers {
-		if now > k.ts+600 {
+		if at := a.observerAt[k]; at > 0 && now > at+600 {
 			delete(a.observers, k)
+			delete(a.observerAt, k)
 		}
+	}
+	for len(a.observers) >= 512 {
+		var oldest chanKey
+		oldestAt := ^uint32(0)
+		found := false
+		for k := range a.observers {
+			at := a.observerAt[k]
+			if !found || at < oldestAt {
+				oldest, oldestAt, found = k, at, true
+			}
+		}
+		if !found {
+			break
+		}
+		delete(a.observers, oldest)
+		delete(a.observerAt, oldest)
 	}
 }

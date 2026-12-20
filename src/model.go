@@ -219,6 +219,7 @@ type App struct {
 	defKey   []byte // device default scope key (16 bytes), if any
 
 	sentChan       map[chanKey]*line         // our own channel sends, by channel and timestamp
+	sentAt         map[chanKey]uint32        // local unix time each sentChan key was added
 	pendingReqs    map[uint32]pendingRequest // binary/anon requests by RESP_SENT tag
 	pendingReqSeq  uint64                    // insertion sequence for pendingReqs eviction
 	earlyReqs      map[uint32][]byte         // binary replies that beat tag registration
@@ -228,6 +229,7 @@ type App struct {
 	pendingReplies map[pendingReplyKey]*line // prefix-correlated replies (login/status/telemetry/discovery)
 	chanMeta       map[chanKey]*chanRec
 	observers      map[chanKey]map[string]bool // MQTT observers per channel message
+	observerAt     map[chanKey]uint32          // local unix time each observers key was added
 	pendingAck     map[uint32]*line            // our DM sends, so an ACK can be attached
 	earlyAck       map[uint32]bool             // ACKs seen before the echo line existed
 }
