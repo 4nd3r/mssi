@@ -67,10 +67,12 @@ func (a *App) attachChanLine(rec *chanRec, l *line, merged bool) {
 		rec.skipMeta = false
 	}
 	if rec.copies > 0 {
+		oldRows := a.lineRows(l)
 		l.msg.Reps += rec.copies
 		rec.copies = 0
 		a.saveSourceMessages(l.owner)
 		a.dirty = true
+		a.adjustScrolledLineFor(l.owner, l, oldRows)
 	}
 }
 
@@ -89,6 +91,7 @@ func (a *App) markAck(l *line, code uint32) {
 	if l == nil || l.msg == nil {
 		return
 	}
+	oldRows := a.lineRows(l)
 	changed := false
 	if a.earlyAck[code] {
 		delete(a.earlyAck, code)
@@ -100,6 +103,7 @@ func (a *App) markAck(l *line, code uint32) {
 	if l.msg.Ack {
 		if changed {
 			a.saveSourceMessages(l.owner)
+			a.adjustScrolledLineFor(l.owner, l, oldRows)
 		}
 		return
 	}
@@ -128,9 +132,11 @@ func (a *App) ackSeen(code uint32) {
 		delete(a.pendingAck, code)
 		a.logDebug("ack", "ack=%08x result=matched", code)
 		if l.msg != nil && !l.msg.Ack {
+			oldRows := a.lineRows(l)
 			l.msg.Ack = true
 			a.saveSourceMessages(l.owner)
 			a.dirty = true
+			a.adjustScrolledLineFor(l.owner, l, oldRows)
 		}
 		return
 	}
@@ -232,9 +238,11 @@ func (a *App) groupDecoded(chIdx int, m *meshcore.GroupTextPayload, pkt *meshcor
 	// share the same node name.
 	if l := a.sentChan[key]; l != nil {
 		if l.msg != nil {
+			oldRows := a.lineRows(l)
 			l.msg.Reps++
 			a.saveSourceMessages(l.owner)
 			a.dirty = true
+			a.adjustScrolledLineFor(l.owner, l, oldRows)
 			a.logDebug("rx", "copy channel=%s sender=%q ts=%d repeats=%d text=%q",
 				a.channelRef(chIdx), nick, m.Timestamp, l.msg.Reps, shortText(body))
 		}
@@ -247,10 +255,12 @@ func (a *App) groupDecoded(chIdx int, m *meshcore.GroupTextPayload, pkt *meshcor
 	}
 	var repeats int
 	if rec.line != nil && rec.line.msg != nil {
+		oldRows := a.lineRows(rec.line)
 		rec.line.msg.Reps++
 		repeats = rec.line.msg.Reps
 		a.saveSourceMessages(rec.line.owner)
 		a.dirty = true
+		a.adjustScrolledLineFor(rec.line.owner, rec.line, oldRows)
 	} else {
 		rec.copies++
 		repeats = rec.copies
@@ -268,9 +278,11 @@ func (a *App) applyChanRec(rec *chanRec) {
 		return
 	}
 	if rec.scope != "" && l.msg.Scope != rec.scope {
+		oldRows := a.lineRows(l)
 		l.msg.Scope = rec.scope
 		a.saveSourceMessages(l.owner)
 		a.dirty = true
+		a.adjustScrolledLineFor(l.owner, l, oldRows)
 		channel := "?"
 		if l.owner != nil && l.owner.target != nil && l.owner.target.kind == channelKind {
 			channel = a.channelRef(l.owner.target.chIdx)

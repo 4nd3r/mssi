@@ -304,9 +304,11 @@ func (a *App) addLineObs(l *line, n int) bool {
 	if l == nil || l.msg == nil || n <= 0 {
 		return false
 	}
+	oldRows := a.lineRows(l)
 	l.msg.Obs += n
 	a.saveSourceMessages(l.owner)
 	a.dirty = true
+	a.adjustScrolledLineFor(l.owner, l, oldRows)
 	return true
 }
 

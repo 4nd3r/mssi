@@ -211,3 +211,22 @@ func TestScrollIsPerSlot(t *testing.T) {
 		t.Fatalf("offsets = %d and %d, want 3 and 1", app.slots[1].off, app.slots[2].off)
 	}
 }
+
+func TestScrollAnchorObserverMetaChange(t *testing.T) {
+	scr, app := scrolledApp(t)
+	scr.SetSize(20, 6)
+	app.cur = 1
+	body := strings.Repeat("x", 40)
+	l := app.addMsg(1, &message{Timestamp: 1700000000, Sender: "bob", Message: body})
+	oldRows := app.lineRows(l)
+	app.slots[1].off = 2
+	if !app.addLineObs(l, 1) {
+		t.Fatal("addLineObs did not update line")
+	}
+	if newRows := app.lineRows(l); newRows != oldRows+1 {
+		t.Fatalf("wrapped rows = %d, want %d", newRows, oldRows+1)
+	}
+	if app.slots[1].off != 3 {
+		t.Fatalf("scroll offset = %d, want 3 after observer meta grew", app.slots[1].off)
+	}
+}
