@@ -1401,3 +1401,25 @@ func TestMultiplePendingRepliesMarked(t *testing.T) {
 		t.Fatalf("both queued echoes should be replied: %+v %+v", l1.msg, l2.msg)
 	}
 }
+
+func TestPendingRepliesCapped(t *testing.T) {
+	app := testApp()
+	prefix := [6]byte{9, 9, 9, 9, 9, 9}
+	var first, last *line
+	for i := 0; i < 40; i++ {
+		l := &line{msg: &message{Confirm: []string{confirmReply}}}
+		if i == 0 {
+			first = l
+		}
+		last = l
+		app.awaitReply(prefix, replyStatus, l)
+	}
+	if first.msg.Confirm != nil {
+		t.Fatalf("evicted oldest waiter still has Confirm=%v, want cleared", first.msg.Confirm)
+	}
+	lines := app.pendingReplies[pendingReplyKey{prefix: prefix, kind: replyStatus}]
+	if len(lines) != 32 || lines[len(lines)-1] != last {
+		t.Fatalf("pending replies = %d, last ok=%v, want cap 32 with newest kept",
+			len(lines), len(lines) > 0 && lines[len(lines)-1] == last)
+	}
+}

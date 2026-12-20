@@ -110,7 +110,12 @@ func (a *App) awaitReply(prefix [6]byte, kind string, l *line) {
 		a.pendingReplies = make(map[pendingReplyKey][]*line)
 	}
 	key := pendingReplyKey{prefix: prefix, kind: kind}
-	a.pendingReplies[key] = append(a.pendingReplies[key], l)
+	lines := a.pendingReplies[key]
+	if len(lines) >= 32 {
+		a.abandonRequest(lines[0])
+		lines = lines[1:]
+	}
+	a.pendingReplies[key] = append(lines, l)
 }
 
 // replyReceived marks waiting request echoes replied and clears their dim.
