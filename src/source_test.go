@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"encoding/hex"
+	"testing"
+)
 
 func TestSourceLookupReusesAndRegisters(t *testing.T) {
 	app := listTestApp()
@@ -63,5 +66,34 @@ func TestClosedNonManualSourceRebindsAndPreservesTranscript(t *testing.T) {
 	}
 	if app.slots[1].lines[0].msg.Message != "one" || app.slots[1].lines[1].msg.Message != "two" {
 		t.Fatalf("transcript = %q", app.slots[1].texts())
+	}
+}
+
+func TestUnknownSourceHistoryPersists(t *testing.T) {
+	app, _ := stateApp(t)
+	prefix := [6]byte{0xde, 0xad, 0xbe, 0xef, 0x01, 0x02}
+	dm := app.sourceForDM(prefix)
+	wantDM := "dm:" + hex.EncodeToString(prefix[:])
+	if dm.histSource != wantDM {
+		t.Fatalf("unknown DM histSource = %q, want %q", dm.histSource, wantDM)
+	}
+	app.addMsgSrc(dm, &message{Timestamp: 100, Sender: "unknown", Message: "hello"})
+
+	ch := app.sourceForChannel(7)
+	if ch.histSource != "channel:7" {
+		t.Fatalf("unknown channel histSource = %q, want channel:7", ch.histSource)
+	}
+	app.addMsgSrc(ch, &message{Timestamp: 200, Sender: "bob", Message: "chan hello"})
+
+	next := testApp()
+	next.dirs = app.dirs
+	next.devKey = app.devKey
+	gotDM := next.sourceForDM(prefix)
+	if len(gotDM.lines) != 1 || gotDM.lines[0].msg.Message != "hello" {
+		t.Fatalf("reloaded unknown DM lines = %q", gotDM.texts())
+	}
+	gotCh := next.sourceForChannel(7)
+	if len(gotCh.lines) != 1 || gotCh.lines[0].msg.Message != "chan hello" {
+		t.Fatalf("reloaded unknown channel lines = %q", gotCh.texts())
 	}
 }

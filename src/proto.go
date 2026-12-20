@@ -833,10 +833,13 @@ func (a *App) formatChannel(ts uint32, text string) string {
 func (a *App) channelHistID(idx int) string {
 	for _, c := range a.channels {
 		if c.Idx == idx {
-			return hex.EncodeToString(c.PSK)
+			if id := hex.EncodeToString(c.PSK); id != "" {
+				return id
+			}
+			break
 		}
 	}
-	return ""
+	return fmt.Sprintf("channel:%d", idx)
 }
 
 // channelRef renders a channel for debug logs: companion slot index plus the

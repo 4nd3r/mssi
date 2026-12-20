@@ -95,7 +95,7 @@ func (a *App) sourceForDM(prefix [6]byte) *source {
 		return src
 	}
 	src := &source{target: a.dmTarget(prefix, a.contactName(prefix))}
-	a.loadSourceState(src, "")
+	a.loadSourceState(src, "dm:"+hex.EncodeToString(prefix[:]))
 	return src
 }
 
