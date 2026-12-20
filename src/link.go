@@ -85,6 +85,19 @@ func (l *Link) closeDone() {
 	l.doneOnce.Do(func() { close(l.Done) })
 }
 
+// fail records a transport failure and marks the link dead/closed.
+func (l *Link) fail(err error) {
+	if err == nil {
+		return
+	}
+	l.mu.Lock()
+	if l.err == nil {
+		l.err = err
+	}
+	l.mu.Unlock()
+	_ = l.Close()
+}
+
 // Run reads until the transport dies or the link is closed.
 func (l *Link) Run() {
 	buf := make([]byte, 4096)
@@ -181,6 +194,7 @@ func (l *Link) Request(payload []byte, timeout time.Duration, accept ...byte) (r
 		return result{}, err
 	}
 	if _, err := l.rw.Write(frame); err != nil {
+		l.fail(err)
 		return result{}, err
 	}
 
@@ -258,6 +272,7 @@ func (l *Link) Collect(payload []byte, timeout time.Duration, terms []byte, acce
 		return nil, err
 	}
 	if _, err := l.rw.Write(frame); err != nil {
+		l.fail(err)
 		return nil, err
 	}
 

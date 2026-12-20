@@ -258,3 +258,24 @@ func TestStopIsIdempotent(t *testing.T) {
 	app.Stop()
 	app.Stop()
 }
+
+func TestLinkWriteErrorMarksDead(t *testing.T) {
+	link := NewLink(failingTransport{})
+	if _, err := link.Request([]byte{companion.CmdGetContacts}, time.Second, companion.RespOk); err == nil {
+		t.Fatal("write failure returned nil error")
+	}
+	select {
+	case <-link.Done:
+	default:
+		t.Fatal("link Done was not closed on write failure")
+	}
+	link.mu.Lock()
+	err := link.err
+	link.mu.Unlock()
+	if err == nil {
+		t.Fatal("link error was not recorded on write failure")
+	}
+	if _, err := link.Request([]byte{companion.CmdGetContacts}, time.Second, companion.RespOk); err == nil {
+		t.Fatal("dead link accepted another request")
+	}
+}
