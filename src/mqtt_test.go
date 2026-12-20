@@ -158,8 +158,8 @@ func TestBrokerFirstMessageThenRadio(t *testing.T) {
 	if len(app.slots[1].lines) != 1 {
 		t.Fatalf("radio delivery duplicated the line: %d lines", len(app.slots[1].lines))
 	}
-	if got := l.meta(); got != "2x 2o #tartu" {
-		t.Fatalf("meta = %q", got)
+	if got := l.meta(); got != "2o #tartu" {
+		t.Fatalf("meta = %q, want 2o #tartu without dup for the same timestamp", got)
 	}
 }
 

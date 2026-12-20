@@ -28,8 +28,8 @@ func TestChannelDeliveryMergesRestored(t *testing.T) {
 		t.Fatalf("lines = %d, want the delivery merged into the restored one", n)
 	}
 	l := app.slots[1].lines[0]
-	if got := l.meta(); got != "2x 6o #tartu" {
-		t.Fatalf("meta = %q, want 2x with the restored line's meta kept", got)
+	if got := l.meta(); got != "6o #tartu" {
+		t.Fatalf("meta = %q, want restored meta kept with no dup for the same timestamp", got)
 	}
 }
 
@@ -55,8 +55,8 @@ func TestChannelDeliveryMergePreservesKnownMeta(t *testing.T) {
 	if n := len(app.slots[1].lines); n != 1 {
 		t.Fatalf("lines = %d, want merged line", n)
 	}
-	if got := app.slots[1].lines[0].meta(); got != "2x #tartu" {
-		t.Fatalf("meta = %q, want 2x with the stored scope kept", got)
+	if got := app.slots[1].lines[0].meta(); got != "#tartu" {
+		t.Fatalf("meta = %q, want stored scope kept with no dup for the same timestamp", got)
 	}
 	rec = app.chanRec(key)
 	if rec.scope != "#ee" || !rec.skipMeta {
@@ -75,25 +75,36 @@ func TestChannelDuplicateKeepsMetaAcrossLaterRXAndObservers(t *testing.T) {
 	app.channelMessage(0, ts1, meshcore.MakePathLen(1, 2), "bob: hi")
 	l := app.slots[1].lines[0]
 	feedLog(t, app, scopedPacket(t, psk, entry.Hash, ts1, "bob", "hi", 2, tartu))
-	if got := l.meta(); got != "1r #tartu" {
-		t.Fatalf("first meta = %q, want 1r #tartu", got)
+	key1 := chanKey{ch: 0, ts: ts1, sender: "bob", text: textKey("hi")}
+	app.observeChannelMessage(mqttObservation{
+		key: key1, sender: "bob", text: "hi", observer: strings.Repeat("b", 64),
+	})
+	if got := l.meta(); got != "1o 1r #tartu" {
+		t.Fatalf("first meta = %q, want 1o 1r #tartu", got)
 	}
 
 	app.channelMessage(0, ts2, meshcore.MakePathLen(1, 1), "bob: hi")
-	if len(app.slots[1].lines) != 1 || l.msg.Dup != 2 {
-		t.Fatalf("after duplicate lines = %d dup = %d, want one line dup 2", len(app.slots[1].lines), l.msg.Dup)
+	if len(app.slots[1].lines) != 1 || len(l.msg.Dup) != 1 {
+		t.Fatalf("after duplicate lines = %d dup = %v, want one line dup 2", len(app.slots[1].lines), l.msg.Dup)
 	}
 	feedLog(t, app, scopedPacket(t, psk, entry.Hash, ts2, "bob", "hi", 0, nil))
 	key := chanKey{ch: 0, ts: ts2, sender: "bob", text: textKey("hi")}
+	observer := strings.Repeat("a", 64)
 	app.observeChannelMessage(mqttObservation{
-		key: key, sender: "bob", text: "hi", scope: "#ee",
-		observer: strings.Repeat("a", 64),
+		key: key, sender: "bob", text: "hi", scope: "#ee", observer: observer,
 	})
-	if len(app.slots[1].lines) != 1 || l.msg.Dup != 2 {
-		t.Fatalf("after observer lines = %d dup = %d, want one line dup 2", len(app.slots[1].lines), l.msg.Dup)
+	if len(app.slots[1].lines) != 1 || len(l.msg.Dup) != 1 {
+		t.Fatalf("after observer lines = %d dup = %v, want one line dup 2", len(app.slots[1].lines), l.msg.Dup)
 	}
-	if got := l.meta(); got != "2x 1o 2r #tartu" {
+	if got := l.meta(); got != "2x 2o 2r #tartu" {
 		t.Fatalf("meta = %q, want duplicate scope ignored but repeats and observer count incremented", got)
+	}
+	// The same observer publishing the duplicate packet again is not counted twice.
+	app.observeChannelMessage(mqttObservation{
+		key: key, sender: "bob", text: "hi", scope: "#ee", observer: observer,
+	})
+	if got := l.meta(); got != "2x 2o 2r #tartu" {
+		t.Fatalf("after repeated observer meta = %q, want 2x 2o 2r #tartu", got)
 	}
 }
 
@@ -159,8 +170,8 @@ func TestConsecutiveDedupeIgnoresDuplicateMeta(t *testing.T) {
 	}
 	l := lines[0]
 	m := l.msg
-	if m.Dup != 2 || m.Timestamp != 100 {
-		t.Fatalf("dup/timestamp = %d/%d, want 2/100 (first line kept)", m.Dup, m.Timestamp)
+	if len(m.Dup) != 1 || m.Timestamp != 100 {
+		t.Fatalf("dup/timestamp = %v/%d, want 2/100 (first line kept)", m.Dup, m.Timestamp)
 	}
 	if !m.Ack || m.Reply || !m.Own || !m.Queue {
 		t.Fatalf("booleans = %+v, want first line values, duplicate's replied ignored", m)
@@ -194,7 +205,7 @@ func TestConsecutiveDedupeOnlyAdjacentMatching(t *testing.T) {
 		t.Fatalf("lines = %d, want all five kept separate", n)
 	}
 	for i, l := range app.slots[1].lines {
-		if l.msg.Dup != 0 || l.meta() != "" {
+		if len(l.msg.Dup) != 0 || l.meta() != "" {
 			t.Fatalf("line %d = %+v, want no dup or meta", i, l.msg)
 		}
 	}
@@ -205,7 +216,7 @@ func TestConsecutiveDedupeOnlyAdjacentMatching(t *testing.T) {
 		t.Fatalf("lines = %d, want adjacent duplicate merged into last", n)
 	}
 	last := app.slots[1].lines[4]
-	if last.msg.Dup != 2 || last.msg.Timestamp != 5 || last.meta() != "2x" {
+	if len(last.msg.Dup) != 1 || last.msg.Timestamp != 5 || last.meta() != "2x" {
 		t.Fatalf("last = %+v meta %q, want dup 2 and first timestamp kept", last.msg, last.meta())
 	}
 }
@@ -224,8 +235,8 @@ func TestObserverBeforeOwnEchoForRepeatedSend(t *testing.T) {
 	app.observeChannelMessage(mqttObservation{
 		key: key2, sender: "me", text: "hello", observer: strings.Repeat("b", 64),
 	})
-	if len(app.slots[1].lines) != 1 || old.msg.Dup != 0 {
-		t.Fatalf("lines = %d dup = %d, want early observer left for the echo", len(app.slots[1].lines), old.msg.Dup)
+	if len(app.slots[1].lines) != 1 || len(old.msg.Dup) != 0 {
+		t.Fatalf("lines = %d dup = %v, want early observer left for the echo", len(app.slots[1].lines), old.msg.Dup)
 	}
 
 	l, merged := app.addMsgSrcMerged(app.slots[1].source, &message{
@@ -236,9 +247,9 @@ func TestObserverBeforeOwnEchoForRepeatedSend(t *testing.T) {
 		t.Fatalf("echo did not merge into previous line")
 	}
 	app.trackSent(key2, l)
-	app.raiseLineObs(l, app.observerCount(key2))
-	if l.msg.Dup != 2 || l.unconfirmed() {
-		t.Fatalf("after echo dup = %d unconfirmed = %v, want dup 2 confirmed", l.msg.Dup, l.unconfirmed())
+	app.addLineObs(l, app.observerCount(key2))
+	if len(l.msg.Dup) != 1 || l.unconfirmed() {
+		t.Fatalf("after echo dup = %v unconfirmed = %v, want dup 2 confirmed", l.msg.Dup, l.unconfirmed())
 	}
 	if got := l.meta(); got != "2x 1o #tartu" {
 		t.Fatalf("meta = %q, want 2x 1o #tartu", got)
@@ -298,22 +309,22 @@ func TestConsecutiveDedupeRequestMode(t *testing.T) {
 	app := testApp()
 	app.slots[1].target = &target{kind: "dm", name: "rpt", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 
-	app.addSlotMessage(1, "me", "!login", true)
-	app.addSlotMessage(1, "me", "!login", true)
+	app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "!login", Own: true})
+	app.addMsg(1, &message{Timestamp: 101, Sender: "me", Message: "!login", Own: true})
 	if n := len(app.slots[1].lines); n != 1 {
 		t.Fatalf("lines = %d, want consecutive !login merged", n)
 	}
-	if l := app.slots[1].lines[0]; l.msg.Dup != 2 || l.meta() != "2x" {
+	if l := app.slots[1].lines[0]; len(l.msg.Dup) != 1 || l.meta() != "2x" {
 		t.Fatalf("line = %+v meta %q, want dup 2 rendered 2x", l.msg, l.meta())
 	}
 
 	// An intervening result breaks the consecutive match.
-	app.addSlotMessage(1, "rpt", "login OK", false)
-	app.addSlotMessage(1, "me", "!login", true)
+	app.addMsg(1, &message{Timestamp: 102, Sender: "rpt", Message: "login OK"})
+	app.addMsg(1, &message{Timestamp: 103, Sender: "me", Message: "!login", Own: true})
 	if n := len(app.slots[1].lines); n != 3 {
 		t.Fatalf("lines = %d, want the separated !login kept as its own line", n)
 	}
-	if l := app.slots[1].lines[2]; l.msg.Dup != 0 || l.meta() != "" {
+	if l := app.slots[1].lines[2]; len(l.msg.Dup) != 0 || l.meta() != "" {
 		t.Fatalf("separated line = %+v meta %q, want no dup", l.msg, l.meta())
 	}
 }
@@ -337,7 +348,7 @@ func TestConsecutiveDedupeMarksActivityAndAnchorsScroll(t *testing.T) {
 	app.slots[1].off = 2
 
 	app.addMsg(1, &message{Timestamp: 101, Sender: "bob", Message: body})
-	if len(app.slots[1].lines) != 1 || app.slots[1].lines[0].msg.Dup != 2 {
+	if len(app.slots[1].lines) != 1 || len(app.slots[1].lines[0].msg.Dup) != 1 {
 		t.Fatalf("duplicate was not merged into one line with dup 2")
 	}
 	if !app.slots[1].activity {

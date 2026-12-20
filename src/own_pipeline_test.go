@@ -162,7 +162,7 @@ func TestResendMergesConsecutiveOwnMessage(t *testing.T) {
 			drainPost(t, app)
 
 			lines := app.slots[1].lines
-			if len(lines) != 1 || lines[0].msg.Message != "again" || lines[0].msg.Dup != 2 {
+			if len(lines) != 1 || lines[0].msg.Message != "again" || len(lines[0].msg.Dup) != 1 {
 				t.Fatalf("lines = %+v, want one merged message with dup 2", lines)
 			}
 			if got := lines[0].meta(); got != tc.meta {

@@ -285,7 +285,7 @@ names and keys from a directory listing. Files are `0600` and replaced
 atomically. Message JSON:
 
 ```json
-{"ack":true,"confirm":["obs","reps"],"dup":2,"message":"hello","obs":4,"own":true,"queue":true,"reply":true,"reps":3,"scope":"#tartu","sender":"bob","timestamp":1700000000}
+{"ack":true,"confirm":["obs","reps"],"dup":[1700000005],"message":"hello","obs":4,"own":true,"queue":true,"reply":true,"reps":3,"scope":"#tartu","sender":"bob","timestamp":1700000000}
 ```
 
 All fields are flat and declared alphabetically, so marshaled JSON always has a
@@ -295,16 +295,16 @@ stable sorted key order. Optional fields are omitted when zero/false/nil.
 |---|---|
 | `ack` | our DM was ACKed |
 | `confirm` | message fields that can confirm this own send; any one clears the unconfirmed dim: `["obs","reps"]` for channel chat, `["ack"]` for plain DM chat, `["reply"]` for reply-capable request echoes; omitted when no confirmation is possible |
-| `dup` | number of consecutive identical messages merged into this line: absent = one occurrence, `2` = two merged, and so on |
+| `dup` | list of sender timestamps of additional consecutive identical messages merged into this line; the first occurrence stays in `timestamp`, absent = one occurrence; another sighting of an already stored timestamp does not append |
 | `message` | message body text |
-| `obs` | distinct MQTT observers that published the message |
+| `obs` | MQTT observer count across message occurrences: each new observer for a packet key adds one; the same observer republishing the same packet key counts once |
 | `own` | message we sent (our echo line) |
 | `queue` | drained from the companion's offline queue at startup |
 | `reply` | our request echo got a matched reply |
 | `reps` | copies of a channel message this radio heard: received copies start at 1 from the first copy; absent = no RX copy observed (for example broker-only) |
 | `scope` | region label the message was sent or heard on |
 | `sender` | sender nick, contact name, or our node name |
-| `timestamp` | Unix seconds: send time for our echo, remote sender time for incoming |
+| `timestamp` | Unix seconds: send time for our echo, remote sender time for incoming; first timestamp of a merged line |
 
 | state item | behaviour |
 |---|---|
@@ -399,9 +399,9 @@ Right-aligned on the first wrapped row. Order `<n>x`, `A`, `<n>o`, `<n>r`,
 
 | field | meaning | source |
 |---|---|---|
-| `<n>x` | consecutive identical messages merged into this line (`2x` = two from the same sender with the same content), absent = one | consecutive dedupe |
+| `<n>x` | consecutive identical messages from the same sender merged into this line (`2x` = two, one plus the number of entries in `dup`), absent = one | consecutive dedupe |
 | `A` | our DM was ACKed (only own DMs) | send reply's expected ACK matched by `PUSH_CODE_SEND_CONFIRMED` or an ACK packet in the RX log |
-| `<n>o` | distinct MQTT observers that published the message | broker, `direction: rx` only |
+| `<n>o` | MQTT observer count: one per new observer per packet key, including duplicate message occurrences; same observer on same packet key counts once | broker, `direction: rx` only |
 | `<n>r` | copies of a channel message this radio heard: received copies start at `1r` from the first copy | RX log; own sends via `sentChan` |
 | `<scope>` | region label (`#tartu`, hex transport code) or nothing when unscoped | packet transport code, recomputed per known region |
 | `Q` | already in the companion's offline queue when `mssi` connected (startup drain). Messages drained later are live. Rightmost because queued messages usually have no scope | startup `CMD_SYNC_NEXT_MESSAGE` drain |
@@ -416,10 +416,18 @@ ECDH private key, so DMs show only their supported meta (ACK for own DMs).
 Dedupe applies to every source type, including channel and DM chat, request
 echoes, replies and local errors. Only consecutive messages with the same
 sender name and content merge; a message in between breaks the match, so
-`A, B, A` stays three lines. A merge keeps the previous line, its timestamp and
-its meta unchanged and only increments `dup`; the duplicate's own meta is
-ignored. Later observations, repeats or replies still update the merged line as
-they arrive.
+`A, B, A` stays three lines. A merge keeps the previous line, its first
+timestamp and its meta unchanged. The `dup` field holds the distinct sender
+timestamps of additional duplicates; another sighting of the first timestamp or
+of one already in `dup` (for example restored history plus a radio delivery)
+merges without appending, while a different timestamp is appended. The
+duplicate's own meta is ignored. Later observations, repeats or replies still
+update the merged line as they arrive: each RX copy of a merged duplicate
+increments `Nr`, and each new observer of a duplicate packet key increments
+`No`; the same observer republishing the same packet key counts once. Sender
+timestamps are one-second resolution, so the same sender sending identical
+content twice within one second is indistinguishable from another copy of the
+same packet for `dup`.
 
 Own messages show no meta until there is at least one of `A`, `<n>r`, `<n>o` or
 `<n>x` (ack, heard repeat, MQTT observer or duplicate). Our own channel messages store

@@ -32,9 +32,9 @@ func TestLineMeta(t *testing.T) {
 		{line{msg: &message{Own: true, Scope: "#tartu", Obs: 2}}, "2o #tartu"},
 		{line{msg: &message{Own: true, Scope: "#tartu", Ack: true}}, "A #tartu"},
 		// Duplicates render leftmost and also reveal meta on own sends.
-		{line{msg: &message{Dup: 2}}, "2x"},
-		{line{msg: &message{Own: true, Dup: 2}}, "2x"},
-		{line{msg: &message{Dup: 2, Ack: true, Reps: 3, Obs: 4, Scope: "#tartu", Queue: true}}, "2x A 4o 3r #tartu Q"},
+		{line{msg: &message{Dup: []uint32{2}}}, "2x"},
+		{line{msg: &message{Own: true, Dup: []uint32{2}}}, "2x"},
+		{line{msg: &message{Dup: []uint32{2}, Ack: true, Reps: 3, Obs: 4, Scope: "#tartu", Queue: true}}, "2x A 4o 3r #tartu Q"},
 	}
 	for _, c := range cases {
 		if got := c.l.meta(); got != c.want {

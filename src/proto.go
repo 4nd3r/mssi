@@ -413,14 +413,16 @@ func (a *App) send(i int, text string) {
 			case t.kind == dmKind && txtType == companion.TxtTypePlain:
 				m.Confirm = []string{confirmAck}
 			}
-			l := a.addMsgSrc(src, m)
+			l, merged := a.addMsgSrcMerged(src, m)
 			if l == nil {
 				return
 			}
 			switch t.kind {
 			case channelKind:
 				a.trackSent(key, l)
-				a.raiseLineObs(l, a.observerCount(key))
+				if merged {
+					a.addLineObs(l, a.observerCount(key))
+				}
 			case dmKind:
 				if hasAckTag {
 					a.markAck(l, ackTag)

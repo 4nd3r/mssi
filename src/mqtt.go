@@ -243,12 +243,15 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 		a.observers[obs.key] = set
 		a.pruneObservers()
 	}
+	newObserver := !set[obs.observer]
 	set[obs.observer] = true
 
 	// Our own send: the echo line is identified by channel+timestamp, not by
 	// the sender name, since several devices may share the same node name.
 	if l := a.sentChan[obs.key]; l != nil {
-		a.setLineObs(obs, l, len(set))
+		if newObserver {
+			a.countLineObs(obs, l)
+		}
 		return
 	}
 
@@ -286,31 +289,35 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 		a.logDebug("mqtt", "new channel=%s sender=%q ts=%d observers=%d text=%q",
 			a.channelRef(obs.key.ch), obs.sender, obs.key.ts, len(set), shortText(obs.text))
 		a.applyChanRec(rec)
-		a.setLineObs(obs, l, len(set))
+		if merged && newObserver {
+			a.countLineObs(obs, l)
+		}
 		return
 	}
 	a.applyChanRec(rec)
-	a.setLineObs(obs, rec.line, len(set))
+	if newObserver {
+		a.countLineObs(obs, rec.line)
+	}
 }
 
-// raiseLineObs raises a line's MQTT observer count and persists the change.
-func (a *App) raiseLineObs(l *line, n int) bool {
-	if l == nil || l.msg == nil || l.msg.Obs >= n {
+// addLineObs adds n MQTT observers to a line and persists the change.
+func (a *App) addLineObs(l *line, n int) bool {
+	if l == nil || l.msg == nil || n <= 0 {
 		return false
 	}
-	l.msg.Obs = n
+	l.msg.Obs += n
 	a.saveSourceMessages(l.owner)
 	a.dirty = true
 	return true
 }
 
-// setLineObs raises a line's MQTT observer count and logs the update.
-func (a *App) setLineObs(obs mqttObservation, l *line, n int) {
-	if !a.raiseLineObs(l, n) {
+// countLineObs adds one newly seen observer to a line and logs the update.
+func (a *App) countLineObs(obs mqttObservation, l *line) {
+	if !a.addLineObs(l, 1) {
 		return
 	}
 	a.logDebug("mqtt", "observers channel=%s sender=%q ts=%d count=%d text=%q",
-		a.channelRef(obs.key.ch), obs.sender, obs.key.ts, n, shortText(obs.text))
+		a.channelRef(obs.key.ch), obs.sender, obs.key.ts, l.msg.Obs, shortText(obs.text))
 }
 
 // observerCount is how many observers published a message so far.

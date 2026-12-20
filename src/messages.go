@@ -31,9 +31,10 @@ type message struct {
 	// becoming true or non-zero clears the pending dim. Empty when no
 	// confirmation is possible (CLI commands, local requests, incoming lines).
 	Confirm []string `json:"confirm,omitempty"`
-	// Dup is the number of consecutive identical messages merged into this
-	// line: absent/0 means one, the first merge sets 2.
-	Dup int `json:"dup,omitempty"`
+	// Dup holds the sender timestamps of additional consecutive identical
+	// messages merged into this line. The first occurrence's timestamp stays
+	// in Timestamp; absent means one occurrence.
+	Dup []uint32 `json:"dup,omitempty"`
 	// Message is the body text (without the rendered timestamp/sender prefix).
 	Message string `json:"message"`
 	// Obs is the number of distinct MQTT observers that saw the message.
@@ -57,7 +58,7 @@ type message struct {
 	// (own echo); omitted when empty.
 	Sender string `json:"sender,omitempty"`
 	// Timestamp is Unix seconds: send time for our echo, remote sender time
-	// for incoming messages.
+	// for incoming messages. It is the first timestamp of a merged line.
 	Timestamp uint32 `json:"timestamp"`
 }
 
@@ -171,7 +172,7 @@ func (a *App) addMsgSrcMerged(src *source, m *message) (*line, bool) {
 		return nil, false
 	}
 	if l := lastMessageLine(src); sameSenderContent(l, m.Sender, m.Message) {
-		return a.mergeConsecutive(src, l), true
+		return a.mergeConsecutive(src, l, m), true
 	}
 	l := a.addLineSrc(src, messageText(m))
 	if l == nil {
@@ -200,14 +201,13 @@ func sameSenderContent(l *line, sender, text string) bool {
 	return l != nil && l.msg != nil && l.msg.Sender == sender && l.msg.Message == text
 }
 
-// mergeConsecutive folds a duplicate message into the source's last line: the
-// existing line and its meta stay as they are, only the count changes.
-func (a *App) mergeConsecutive(src *source, l *line) *line {
+// mergeConsecutive folds a duplicate message into the source's last line.
+// The existing line and its meta stay as they are; Dup holds duplicate
+// timestamps, so another sighting of the same timestamp does not increment it.
+func (a *App) mergeConsecutive(src *source, l *line, m *message) *line {
 	oldRows := a.lineRows(l)
-	if l.msg.Dup < 2 {
-		l.msg.Dup = 2
-	} else {
-		l.msg.Dup++
+	if !l.msg.addTimestamp(m.Timestamp) {
+		return l
 	}
 	if i, _ := a.slotForSource(src); i >= 0 && i != a.cur {
 		a.slots[i].activity = true
@@ -216,6 +216,21 @@ func (a *App) mergeConsecutive(src *source, l *line) *line {
 	a.dirty = true
 	a.saveSourceMessages(src)
 	return l
+}
+
+// addTimestamp records a distinct sender timestamp merged into the line; it
+// reports whether the timestamp was new.
+func (m *message) addTimestamp(ts uint32) bool {
+	if ts == m.Timestamp {
+		return false
+	}
+	for _, seen := range m.Dup {
+		if seen == ts {
+			return false
+		}
+	}
+	m.Dup = append(m.Dup, ts)
+	return true
 }
 
 // trimSourceMessages drops the oldest chat lines beyond the cap, including

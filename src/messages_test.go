@@ -179,7 +179,7 @@ func TestConsecutiveDupPersists(t *testing.T) {
 		t.Fatalf("lines = %d, want one merged line", len(lines))
 	}
 	l := lines[0]
-	if l.msg.Dup != 3 || l.msg.Timestamp != 100 || l.meta() != "3x" {
+	if len(l.msg.Dup) != 2 || l.msg.Timestamp != 100 || l.meta() != "3x" {
 		t.Fatalf("line = %+v meta %q, want dup 3 and first timestamp 100", l.msg, l.meta())
 	}
 	if l.text != chatLine(100, "bob", "hi") {
@@ -189,16 +189,27 @@ func TestConsecutiveDupPersists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), `{"dup":3,"message":"hi"`) {
-		t.Fatalf("history JSON lacks sorted dup field: %s", raw)
+	if !strings.Contains(string(raw), `{"dup":[105,103],"message":"hi"`) ||
+		strings.Contains(string(raw), `"timestamps"`) {
+		t.Fatalf("history JSON lacks sorted dup timestamps list or has timestamps key: %s", raw)
 	}
 
 	got := reloadState(t, app, src)
 	if n := len(got.slots[1].lines); n != 1 {
 		t.Fatalf("restored lines = %d, want one", n)
 	}
-	if rl := got.slots[1].lines[0]; rl.msg.Dup != 3 || rl.meta() != "3x" || rl.msg.Timestamp != 100 {
+	if rl := got.slots[1].lines[0]; len(rl.msg.Dup) != 2 || rl.meta() != "3x" || rl.msg.Timestamp != 100 {
 		t.Fatalf("restored line = %+v meta %q, want dup 3 rendered 3x", rl.msg, rl.meta())
+	}
+	// A sighting of any already merged timestamp does not increment dup; a new
+	// timestamp does.
+	got.addMsg(1, &message{Timestamp: 105, Sender: "bob", Message: "hi"})
+	if rl := got.slots[1].lines[0]; len(rl.msg.Dup) != 2 || rl.meta() != "3x" {
+		t.Fatalf("already merged timestamp changed dup: %+v meta %q", rl.msg, rl.meta())
+	}
+	got.addMsg(1, &message{Timestamp: 110, Sender: "bob", Message: "hi"})
+	if rl := got.slots[1].lines[0]; len(rl.msg.Dup) != 3 || rl.meta() != "4x" {
+		t.Fatalf("new timestamp did not advance dup: %+v meta %q", rl.msg, rl.meta())
 	}
 }
 
