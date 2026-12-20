@@ -61,6 +61,10 @@ func TestDecodeObservedPacket(t *testing.T) {
 	if _, ok := app.decodeObservedPacket(topic, tx); ok {
 		t.Fatal("tx message must be ignored")
 	}
+	noDir, _ := json.Marshal(map[string]string{"raw": hex.EncodeToString(raw)})
+	if _, ok := app.decodeObservedPacket(topic, noDir); ok {
+		t.Fatal("packet without direction rx must be ignored")
+	}
 
 	// A different channel key cannot be decrypted with our PSK.
 	otherKey := make([]byte, 32)

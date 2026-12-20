@@ -183,7 +183,7 @@ func (a *App) decodeObservedPacket(topic string, payload []byte) (mqttObservatio
 	}
 
 	var env mqttEnvelope
-	if json.Unmarshal(payload, &env) != nil || env.Raw == "" || env.Direction == "tx" {
+	if json.Unmarshal(payload, &env) != nil || env.Raw == "" || env.Direction != "rx" {
 		return mqttObservation{}, false
 	}
 	raw, err := hex.DecodeString(strings.ReplaceAll(env.Raw, " ", ""))
