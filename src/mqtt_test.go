@@ -157,7 +157,7 @@ func TestBrokerFirstMessageThenRadio(t *testing.T) {
 	if !l.msg.heard() || l.msg.hops() != 0 {
 		t.Fatalf("delivery heard/hops = %v/%d, want true/0", l.msg.heard(), l.msg.hops())
 	}
-	if got := l.meta(); got != "0h 2o #tartu" {
+	if got := l.meta(); got != "2x 0h 2o #tartu" {
 		t.Fatalf("meta = %q", got)
 	}
 }
@@ -178,7 +178,7 @@ func TestRadioLogMarksHeard(t *testing.T) {
 	if !l.msg.heard() || l.msg.hops() != 1 {
 		t.Fatalf("heard/hops = %v/%d", l.msg.heard(), l.msg.hops())
 	}
-	if got := l.meta(); got != "1h 1o" {
+	if got := l.meta(); got != "2x 1h 1o" {
 		t.Fatalf("meta = %q", got)
 	}
 }

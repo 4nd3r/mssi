@@ -78,8 +78,8 @@ func (l *line) lineSender() string {
 	return ""
 }
 
-// metaParts is the right-aligned message meta ("A 2h 3r 4o #scope") plus the
-// bright byte ranges of a listing row's tail (F and slot key). Chat meta is
+// metaParts is the right-aligned message meta ("2x A 2h 3r 4o #scope") plus
+// the bright byte ranges of a listing row's tail (F and slot key). Chat meta is
 // always drawn dim.
 func (l *line) metaParts() (text string, ranges [][2]int) {
 	if l.listRow && l.listMeta != "" {
@@ -90,8 +90,8 @@ func (l *line) metaParts() (text string, ranges [][2]int) {
 		return "", nil
 	}
 	// Own sends stay meta-less until there is evidence they got out: an ACK,
-	// a heard repeat, or an MQTT observer.
-	if m.Own && !m.Acked && m.Reps == 0 && m.Obs == 0 {
+	// a heard repeat, an MQTT observer or a duplicate.
+	if m.Own && !m.Acked && m.Reps == 0 && m.Obs == 0 && m.Dup < 2 {
 		return "", nil
 	}
 	var b strings.Builder
@@ -100,6 +100,9 @@ func (l *line) metaParts() (text string, ranges [][2]int) {
 			b.WriteByte(' ')
 		}
 		b.WriteString(part)
+	}
+	if m.Dup >= 2 {
+		add(strconv.Itoa(m.Dup) + "x")
 	}
 	if m.Acked {
 		add("A")

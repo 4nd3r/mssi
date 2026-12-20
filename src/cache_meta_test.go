@@ -26,11 +26,12 @@ func TestCacheMetaChannel(t *testing.T) {
 		t.Fatalf("live meta = %q cache=%v, want \"2h\"", l.meta(), l.msg.Queued)
 	}
 
-	// A live line that later also comes out of the queue is marked then.
+	// A live line that later also comes out of the queue only counts as a
+	// consecutive duplicate; the duplicate's Q meta is ignored.
 	app.channelMessageFrom(0, 2000, path, "bob: live", true)
 	l = app.slots[1].lines[len(app.slots[1].lines)-1]
-	if !l.msg.Queued {
-		t.Fatal("queue delivery did not mark the existing live line")
+	if l.msg.Queued || l.msg.Dup != 2 || l.meta() != "2x 2h" {
+		t.Fatalf("queue duplicate meta = %q cache=%v dup=%d, want 2x 2h without Q", l.meta(), l.msg.Queued, l.msg.Dup)
 	}
 
 	_ = entry

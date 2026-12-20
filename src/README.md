@@ -285,7 +285,7 @@ names and keys from a directory listing. Files are `0600` and replaced
 atomically. Message JSON:
 
 ```json
-{"acked":true,"confirm":["obs","reps"],"hops":2,"message":"hello","obs":4,"own":true,"queued":true,"replied":true,"reps":3,"scope":"#tartu","sender":"bob","timestamp":1700000000}
+{"acked":true,"confirm":["obs","reps"],"dup":2,"hops":2,"message":"hello","obs":4,"own":true,"queued":true,"replied":true,"reps":3,"scope":"#tartu","sender":"bob","timestamp":1700000000}
 ```
 
 All fields are flat and declared alphabetically, so marshaled JSON always has a
@@ -295,6 +295,7 @@ stable sorted key order. Optional fields are omitted when zero/false/nil.
 |---|---|
 | `acked` | our DM was ACKed |
 | `confirm` | message fields that can confirm this own send; any one clears the unconfirmed dim: `["obs","reps"]` for channel chat, `["acked"]` for plain DM chat, `["replied"]` for reply-capable request echoes; omitted when no confirmation is possible |
+| `dup` | number of consecutive identical messages merged into this line: absent = one occurrence, `2` = two merged, and so on |
 | `hops` | flood hops heard. Absent = never heard (broker-only), `0` = heard directly |
 | `message` | message body text |
 | `obs` | distinct MQTT observers that published the message |
@@ -387,17 +388,19 @@ are never dimmed.
 
 Messages are sent once. `mssi` never retries a send automatically. To retry,
 recall the text with `up` and submit again. Use the meta to judge: if observers
-or repeats appeared, it got out. A resend is a new message: every attempt stays
-in the transcript and history in order, and an earlier attempt without evidence
-remains dimmed until its own copies or observations arrive.
+or repeats appeared, it got out. A consecutive resend with the same text merges
+into the previous line and increments `<n>x`, staying dimmed until observations
+or repeats arrive; if another message arrived in between, the resend stays a
+separate line.
 
 ## Message meta
 
-Right-aligned on the first wrapped row. Order `A`, `<n>h`, `<n>r`, `<n>o`,
-`<scope>`, `Q`.
+Right-aligned on the first wrapped row. Order `<n>x`, `A`, `<n>h`, `<n>r`,
+`<n>o`, `<scope>`, `Q`.
 
 | field | meaning | source |
 |---|---|---|
+| `<n>x` | consecutive identical messages merged into this line (`2x` = two from the same sender with the same content), absent = one | consecutive dedupe |
 | `A` | our DM was ACKed | send reply's expected ACK matched by `PUSH_CODE_SEND_CONFIRMED` or an ACK packet in the RX log |
 | `<n>h` | flood hops, `0h` = heard directly, absent = never heard by this radio / direct-routed DM | delivery `PathLen`, RX-log copies (shortest wins) |
 | `<n>r` | copies of **our own** channel message this radio heard | RX log, matched via `sentChan` |
@@ -405,8 +408,16 @@ Right-aligned on the first wrapped row. Order `A`, `<n>h`, `<n>r`, `<n>o`,
 | `<scope>` | region label (`#tartu`, hex transport code) or nothing when unscoped | packet transport code, recomputed per known region |
 | `Q` | already in the companion's offline queue when `mssi` connected (startup drain). Messages drained later are live. Rightmost because queued messages usually have no scope | startup `CMD_SYNC_NEXT_MESSAGE` drain |
 
-Own messages show no meta until there is at least one of `A`, `<n>r`, or
-`<n>o` (ack, heard repeat, or MQTT observer). Our own channel messages store
+Dedupe applies to every source type, including channel and DM chat, request
+echoes, replies and local errors. Only consecutive messages with the same
+sender name and content merge; a message in between breaks the match, so
+`A, B, A` stays three lines. A merge keeps the previous line, its timestamp and
+its meta unchanged and only increments `dup`; the duplicate's own meta is
+ignored. Later observations, repeats or replies still update the merged line as
+they arrive.
+
+Own messages show no meta until there is at least one of `A`, `<n>r`, `<n>o` or
+`<n>x` (ack, heard repeat, MQTT observer or duplicate). Our own channel messages store
 the scope they were sent with (including the device default, and nothing when
 unscoped), so history written under mixed scopes remains readable and the scope
 appears once evidence makes the meta visible.

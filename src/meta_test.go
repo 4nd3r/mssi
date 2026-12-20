@@ -39,6 +39,10 @@ func TestLineMeta(t *testing.T) {
 		{line{msg: &message{Own: true, Scope: "#tartu", Reps: 3}}, "3r #tartu"},
 		{line{msg: &message{Own: true, Scope: "#tartu", Obs: 2}}, "2o #tartu"},
 		{line{msg: &message{Own: true, Scope: "#tartu", Acked: true}}, "A #tartu"},
+		// Duplicates render leftmost and also reveal meta on own sends.
+		{line{msg: &message{Dup: 2}}, "2x"},
+		{line{msg: &message{Own: true, Dup: 2}}, "2x"},
+		{line{msg: &message{Dup: 2, Acked: true, Hops: hp(2), Reps: 3, Obs: 4, Scope: "#tartu", Queued: true}}, "2x A 2h 3r 4o #tartu Q"},
 	}
 	for _, c := range cases {
 		if got := c.l.meta(); got != c.want {
@@ -358,7 +362,7 @@ func TestIncomingDMHops(t *testing.T) {
 	}
 
 	// Direct DMs report 0xFF: no hop marker at all.
-	app.contactMessage([6]byte{3, 3, 3, 3, 3, 3}, 1700000100, 0xFF, companion.TxtTypePlain, "hi")
+	app.contactMessage([6]byte{3, 3, 3, 3, 3, 3}, 1700000100, 0xFF, companion.TxtTypePlain, "bye")
 	l = app.slots[1].lines[1]
 	if l.msg.heard() || l.meta() != "" {
 		t.Fatalf("direct DM heard = %v meta = %q, want nothing", l.msg.heard(), l.meta())

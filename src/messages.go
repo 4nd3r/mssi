@@ -20,9 +20,9 @@ const (
 )
 
 // message is one chat line, also the persisted JSON record. Every field is
-// flat in the JSON object and declared alphabetically (acked, confirm, hops,
-// message, obs, own, queued, replied, reps, scope, sender, timestamp), so the
-// marshaled JSON has a stable sorted key order for external tools. Optional
+// flat in the JSON object and declared alphabetically (acked, confirm, dup,
+// hops, message, obs, own, queued, replied, reps, scope, sender, timestamp), so
+// the marshaled JSON has a stable sorted key order for external tools. Optional
 // fields are omitted when zero/false/nil.
 type message struct {
 	// Acked marks our DM was ACKed.
@@ -31,6 +31,9 @@ type message struct {
 	// becoming true or non-zero clears the pending dim. Empty when no
 	// confirmation is possible (CLI commands, local requests, incoming lines).
 	Confirm []string `json:"confirm,omitempty"`
+	// Dup is the number of consecutive identical messages merged into this
+	// line: absent/0 means one, the first merge sets 2.
+	Dup int `json:"dup,omitempty"`
 	// Hops is nil when this radio never heard the packet (MQTT-only), and a
 	// pointer because 0 (heard directly) is meaningful.
 	Hops *int `json:"hops,omitempty"`
@@ -167,10 +170,15 @@ func (a *App) addMsg(i int, m *message) *line {
 	return a.addMsgSrc(a.slots[i].source, m)
 }
 
-// addMsgSrc appends a chat line to a source and persists its messages.
+// addMsgSrc appends a chat line to a source and persists its messages. A
+// message with the same sender and content as the source's last visible
+// message is merged into that line instead of appended.
 func (a *App) addMsgSrc(src *source, m *message) *line {
-	if src == nil {
+	if src == nil || m == nil {
 		return nil
+	}
+	if l := lastMessageLine(src); sameSenderContent(l, m.Sender, m.Message) {
+		return a.mergeConsecutive(src, l)
 	}
 	l := a.addLineSrc(src, messageText(m))
 	if l == nil {
@@ -180,6 +188,34 @@ func (a *App) addMsgSrc(src *source, m *message) *line {
 	l.msg = m
 	a.adjustScrolledLineFor(src, l, oldRows)
 	a.trimSourceMessages(src)
+	a.saveSourceMessages(src)
+	return l
+}
+
+// lastMessageLine returns the source's last visible message line, or nil.
+func lastMessageLine(s *source) *line {
+	for i := len(s.lines) - 1; i >= 0; i-- {
+		if s.lines[i].msg != nil {
+			return s.lines[i]
+		}
+	}
+	return nil
+}
+
+// sameSenderContent reports whether l is a message with this sender and body.
+func sameSenderContent(l *line, sender, text string) bool {
+	return l != nil && l.msg != nil && l.msg.Sender == sender && l.msg.Message == text
+}
+
+// mergeConsecutive folds a duplicate message into the source's last line: the
+// existing line and its meta stay as they are, only the count changes.
+func (a *App) mergeConsecutive(src *source, l *line) *line {
+	if l.msg.Dup < 2 {
+		l.msg.Dup = 2
+	} else {
+		l.msg.Dup++
+	}
+	a.dirty = true
 	a.saveSourceMessages(src)
 	return l
 }

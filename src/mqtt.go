@@ -247,13 +247,7 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 	// Our own send: the echo line is identified by channel+timestamp, not by
 	// the sender name, since several devices may share the same node name.
 	if l := a.sentChan[obs.key]; l != nil {
-		if l.msg != nil && l.msg.Obs != len(set) {
-			l.msg.Obs = len(set)
-			a.saveSourceMessages(l.owner)
-			a.dirty = true
-			a.logDebug("mqtt", "observers channel=%s sender=%q ts=%d count=%d text=%q",
-				a.channelRef(obs.key.ch), obs.sender, obs.key.ts, len(set), shortText(obs.text))
-		}
+		a.setLineObs(obs, l, len(set))
 		return
 	}
 
@@ -263,24 +257,14 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 	if rec.scope == "" {
 		rec.scope = obs.scope
 	}
+	src := a.sourceForChannel(obs.key.ch)
 	if rec.line == nil {
-		// The message may already be on screen from restored history (or from
-		// the radio); merge into that line instead of duplicating it.
-		if l := a.findChannelLineAnywhere(obs.key.ch, obs.key.ts, obs.sender, obs.text); l != nil {
-			rec.line = l
-			if l.msg != nil && rec.scope == "" {
-				rec.scope = l.msg.Scope
-			}
-		}
-	}
-	if rec.line == nil {
-		// A self-named sender without a line may be our own send in flight; do
-		// not show it twice. The observers are already counted and will be
-		// applied when the echo line appears.
-		if a.isSelf(obs.sender) {
+		// A self-named sender without a matching last line may be our own send
+		// in flight; do not show it twice. The observers are already counted and
+		// will be applied when the echo line appears.
+		if a.isSelf(obs.sender) && !sameSenderContent(lastMessageLine(src), obs.sender, obs.text) {
 			return
 		}
-		src := a.sourceForChannel(obs.key.ch)
 		if i := a.autoBindSource(src); i < 0 && !a.sourceManual(src) {
 			a.logWarn("mesh", "no free slot: %s", a.formatChannel(obs.key.ts, obs.sender+": "+obs.text))
 		}
@@ -297,16 +281,23 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 		a.logDebug("mqtt", "new channel=%s sender=%q ts=%d observers=%d text=%q",
 			a.channelRef(obs.key.ch), obs.sender, obs.key.ts, len(set), shortText(obs.text))
 		a.applyChanRec(rec)
+		a.setLineObs(obs, l, len(set))
 		return
 	}
 	a.applyChanRec(rec)
-	if l := rec.line; l.msg != nil && l.msg.Obs != len(set) {
-		l.msg.Obs = len(set)
-		a.saveSourceMessages(l.owner)
-		a.dirty = true
-		a.logDebug("mqtt", "observers channel=%s sender=%q ts=%d count=%d text=%q",
-			a.channelRef(obs.key.ch), obs.sender, obs.key.ts, len(set), shortText(obs.text))
+	a.setLineObs(obs, rec.line, len(set))
+}
+
+// setLineObs raises a line's MQTT observer count and persists the change.
+func (a *App) setLineObs(obs mqttObservation, l *line, n int) {
+	if l == nil || l.msg == nil || l.msg.Obs >= n {
+		return
 	}
+	l.msg.Obs = n
+	a.saveSourceMessages(l.owner)
+	a.dirty = true
+	a.logDebug("mqtt", "observers channel=%s sender=%q ts=%d count=%d text=%q",
+		a.channelRef(obs.key.ch), obs.sender, obs.key.ts, n, shortText(obs.text))
 }
 
 // observerCount is how many observers published a message so far.

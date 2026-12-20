@@ -135,16 +135,17 @@ func TestSendKeepsPriorOwnAttempts(t *testing.T) {
 	}
 }
 
-// TestResendKeptWhenPriorHasEvidence: if the previous own message got repeats
-// or observers, the new send is a separate message.
-func TestResendKeptWhenPriorHasEvidence(t *testing.T) {
+// TestResendMergesConsecutiveOwnMessage: a consecutive resend with the same
+// text merges into the previous own line, keeping its evidence and counting dup.
+func TestResendMergesConsecutiveOwnMessage(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		m    message
+		meta string
 	}{
-		{"repeats", message{Own: true, Reps: 2}},
-		{"observers", message{Own: true, Obs: 3}},
-		{"ack", message{Own: true, Acked: true}},
+		{"repeats", message{Own: true, Reps: 2}, "2x 2r"},
+		{"observers", message{Own: true, Obs: 3}, "2x 3o"},
+		{"ack", message{Own: true, Acked: true}, "2x A"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app, _ := stateApp(t)
@@ -161,8 +162,14 @@ func TestResendKeptWhenPriorHasEvidence(t *testing.T) {
 			drainPost(t, app)
 
 			lines := app.slots[1].lines
-			if len(lines) != 2 || lines[0].msg.Message != "again" || lines[1].msg.Message != "again" {
-				t.Fatalf("lines = %+v, want both messages kept", lines)
+			if len(lines) != 1 || lines[0].msg.Message != "again" || lines[0].msg.Dup != 2 {
+				t.Fatalf("lines = %+v, want one merged message with dup 2", lines)
+			}
+			if got := lines[0].meta(); got != tc.meta {
+				t.Fatalf("meta = %q, want %q", got, tc.meta)
+			}
+			if lines[0].msg.Timestamp != 100 {
+				t.Fatalf("timestamp = %d, want the first send time 100", lines[0].msg.Timestamp)
 			}
 		})
 	}

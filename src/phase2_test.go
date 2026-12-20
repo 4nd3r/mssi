@@ -190,7 +190,7 @@ func TestTrimForgetsLineReferences(t *testing.T) {
 	app.pendingAck[7] = first
 
 	for i := 0; i < maxMessageHistory; i++ {
-		app.addMsg(1, &message{Timestamp: uint32(i + 2), Sender: "me", Message: "m"})
+		app.addMsg(1, &message{Timestamp: uint32(i + 2), Sender: "me", Message: strings.Repeat("m", i+1)})
 	}
 
 	if _, ok := app.sentChan[key]; ok {

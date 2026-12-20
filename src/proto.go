@@ -761,8 +761,8 @@ func (a *App) channelMessageFrom(idx int, ts uint32, pathLen byte, text string, 
 		a.channelRef(idx), nick, ts, pathLen, shortText(body))
 
 	// The RX log (or MQTT) may already know this message. Record what the
-	// delivery frame adds, then either create the line or update the existing
-	// one instead of duplicating it.
+	// delivery frame adds, then add the message (merging into the previous
+	// line when it is a consecutive duplicate) and attach the metadata.
 	rec := a.chanRec(key)
 	if pathLen != outPathUnknown {
 		if h := int(pathLen & pathHashMask); !rec.haveHops || h < rec.hops {
@@ -770,73 +770,17 @@ func (a *App) channelMessageFrom(idx int, ts uint32, pathLen byte, text string, 
 			rec.haveHops = true
 		}
 	}
-	if rec.line == nil {
-		// The message may already be on screen from the restored history (seen
-		// on the broker while this radio was away): merge into that line.
-		if l := findChannelLine(src, ts, nick, body); l != nil {
-			rec.line = l
-			if l.msg != nil {
-				if rec.scope == "" {
-					rec.scope = l.msg.Scope
-				}
-				if l.msg.Hops != nil {
-					h := *l.msg.Hops
-					if !rec.haveHops || h < rec.hops {
-						rec.hops = h
-						rec.haveHops = true
-					}
-				}
-			}
-		}
+	l := a.addMsgSrc(src, &message{
+		Timestamp: ts,
+		Sender:    nick,
+		Message:   body,
+		Obs:       a.observerCount(key), Queued: fromCache,
+	})
+	if l == nil {
+		return
 	}
-	if rec.line == nil {
-		m := &message{
-			Timestamp: ts,
-			Sender:    nick,
-			Message:   body,
-			Obs:       a.observerCount(key), Queued: fromCache,
-		}
-		rec.line = a.addMsgSrc(src, m)
-	} else if fromCache && rec.line.msg != nil && !rec.line.msg.Queued {
-		rec.line.msg.Queued = true
-		a.saveSourceMessages(src)
-	}
+	rec.line = l
 	a.applyChanRec(rec)
-}
-
-// findChannelLine looks for an existing line for a channel message, used to
-// merge a delivery into a line restored from history. The delivered text may be
-// truncated by the companion, so one text being a prefix of the other counts.
-func findChannelLine(s *source, ts uint32, sender, text string) *line {
-	if s == nil {
-		return nil
-	}
-	for _, l := range s.lines {
-		if l.msg == nil || l.msg.Timestamp != ts || l.msg.Sender != sender {
-			continue
-		}
-		if sameMessageText(l.msg.Message, text) {
-			return l
-		}
-	}
-	return nil
-}
-
-// findChannelLineAnywhere looks for a channel message line in the channel's
-// source. Broker publications use it to merge into restored history instead of
-// creating a duplicate line.
-func (a *App) findChannelLineAnywhere(chIdx int, ts uint32, sender, text string) *line {
-	src := a.findSource(channelSourceKey(chIdx))
-	if src == nil {
-		return nil
-	}
-	return findChannelLine(src, ts, sender, text)
-}
-
-// sameMessageText compares two copies of a message text; the companion can
-// truncate the text it delivers, so a prefix match is accepted.
-func sameMessageText(a, b string) bool {
-	return a == b || strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
 }
 
 func (a *App) contactByPrefix(prefix [6]byte) (contact, bool) {
@@ -861,17 +805,6 @@ func (a *App) contactMessageFrom(prefix [6]byte, ts uint32, pathLen byte, txtTyp
 	if i := a.autoBindSource(src); i < 0 && !a.sourceManual(src) {
 		a.logWarn("mesh", "no free slot: %s", chatLine(ts, a.contactName(prefix), text))
 	}
-	// A retry is a new packet (the attempt byte changes the payload), so the
-	// device can deliver the same message twice. Fold it into the existing line.
-	if l := dmLine(src, ts, text); l != nil {
-		if fromCache && l.msg != nil && !l.msg.Queued {
-			l.msg.Queued = true
-			a.saveSourceMessages(src)
-		}
-		a.mergeDM(l, pathLen)
-		return
-	}
-
 	m := &message{Timestamp: ts, Sender: src.target.name, Message: text,
 		Queued: fromCache}
 	if pathLen != outPathUnknown {
@@ -879,38 +812,6 @@ func (a *App) contactMessageFrom(prefix [6]byte, ts uint32, pathLen byte, txtTyp
 		m.Hops = &h
 	}
 	a.addMsgSrc(src, m)
-}
-
-// dmLine finds an already displayed DM with the same sender timestamp and
-// text: a retry reuses both.
-func dmLine(s *source, ts uint32, text string) *line {
-	if s == nil {
-		return nil
-	}
-	for _, l := range s.lines {
-		if l.msg != nil && l.msg.Timestamp == ts && l.msg.Message == text {
-			return l
-		}
-	}
-	return nil
-}
-
-// mergeDM folds a repeated delivery into the existing line, adopting the
-// shortest flood hop count. A direct copy (0xFF) teaches nothing about hops.
-func (a *App) mergeDM(l *line, pathLen byte) {
-	if l.msg == nil {
-		return
-	}
-	if pathLen == outPathUnknown {
-		return // direct copy: no hop count to learn
-	}
-	h := int(pathLen & pathHashMask)
-	if l.msg.Hops != nil && *l.msg.Hops <= h {
-		return
-	}
-	l.msg.Hops = &h
-	a.saveSourceMessages(l.owner)
-	a.dirty = true
 }
 
 // replyText cleans an incoming DM: CLI replies (TXT_TYPE_CLI_DATA) carry the
