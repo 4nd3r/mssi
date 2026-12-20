@@ -61,15 +61,27 @@ func mqttBackoff(attempt int) time.Duration {
 	return 5 * time.Minute
 }
 
-// waitMQTTToken waits for a paho token but returns early when stop closes.
+// waitMQTTToken waits for a paho token in short slices so stop is observed
+// without leaving a detached waiter goroutine behind.
 func waitMQTTToken(stop <-chan struct{}, tok mqtt.Token, timeout time.Duration) (ok, stopped bool) {
-	done := make(chan bool, 1)
-	go func() { done <- tok.WaitTimeout(timeout) }()
-	select {
-	case ok := <-done:
-		return ok, false
-	case <-stop:
-		return false, true
+	deadline := time.Now().Add(timeout)
+	for {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return false, false
+		}
+		wait := remaining
+		if wait > 100*time.Millisecond {
+			wait = 100 * time.Millisecond
+		}
+		if tok.WaitTimeout(wait) {
+			return true, false
+		}
+		select {
+		case <-stop:
+			return false, true
+		default:
+		}
 	}
 }
 
