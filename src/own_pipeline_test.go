@@ -120,7 +120,7 @@ func TestSendKeepsPriorOwnAttempts(t *testing.T) {
 	}
 
 	// The history file keeps all attempts in order.
-	msgs := readMessages(app.dirs.stateFile(app.devKey, "messages", src))
+	msgs := mustReadMessages(t, app.dirs.stateFile(app.devKey, "messages", src))
 	if len(msgs) != 3 || msgs[0].Sender != "me" || msgs[0].Message != "again" ||
 		!msgs[0].Own || msgs[1].Message != "middle" ||
 		msgs[2].Message != "again" || !msgs[2].Own {

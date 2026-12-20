@@ -4,6 +4,8 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"time"
 )
@@ -101,16 +103,19 @@ func chatLine(ts uint32, sender, text string) string {
 // messageText renders a stored message the way it appears on screen.
 func messageText(m *message) string { return chatLine(m.Timestamp, m.Sender, m.Message) }
 
-// readMessages loads a source's message history. A missing or malformed file is
-// an empty history.
-func readMessages(path string) []*message {
+// readMessages loads a source's message history. A missing file is an empty
+// history with no error; read and parse failures return an error.
+func readMessages(path string) ([]*message, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
 	}
 	var out []*message
-	if json.Unmarshal(b, &out) != nil {
-		return nil
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
 	}
 	kept := out[:0]
 	for _, m := range out {
@@ -118,7 +123,7 @@ func readMessages(path string) []*message {
 			kept = append(kept, m)
 		}
 	}
-	return kept
+	return kept, nil
 }
 
 // writeMessages replaces a source's message history atomically.
@@ -334,10 +339,20 @@ func (a *App) loadSourceMessages(s *source) {
 	if s == nil || a.dirs.state == "" || a.devKey == "" || s.histSource == "" {
 		return
 	}
-	msgs := readMessages(a.dirs.stateFile(a.devKey, "messages", s.histSource))
+	path := a.dirs.stateFile(a.devKey, "messages", s.histSource)
+	msgs, err := readMessages(path)
+	if err != nil {
+		backup := path + "." + time.Now().Format("0601021504")
+		if rerr := os.Rename(path, backup); rerr != nil {
+			a.noteStateErr(fmt.Errorf("corrupted message history %s: %v; rename failed: %w", path, err, rerr))
+			return
+		}
+		a.logWarn("state", "corrupted state file %s: %v; renamed to %s", path, err, backup)
+		msgs = nil
+	}
 	if len(msgs) > maxMessageHistory {
 		msgs = msgs[len(msgs)-maxMessageHistory:]
-		a.noteStateErr(writeMessages(a.dirs.stateFile(a.devKey, "messages", s.histSource), msgs))
+		a.noteStateErr(writeMessages(path, msgs))
 	}
 	for _, m := range msgs {
 		s.lines = append(s.lines, &line{text: messageText(m), msg: m, owner: s})

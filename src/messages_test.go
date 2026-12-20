@@ -45,6 +45,15 @@ func reloadState(t *testing.T, app *App, src string) *App {
 	return next
 }
 
+func mustReadMessages(t *testing.T, path string) []*message {
+	t.Helper()
+	msgs, err := readMessages(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return msgs
+}
+
 func TestMessagesRoundTrip(t *testing.T) {
 	app, src := stateApp(t)
 	app.addMsg(1, &message{Timestamp: 1700000000, Sender: "bob", Message: "hello", Scope: "tartu", Reps: 2})
@@ -76,7 +85,7 @@ func TestMessagesRoundTrip(t *testing.T) {
 func TestReadMessagesSkipsNullEntries(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "messages")
 	writeFile(t, path, `[null,{"message":"hi","sender":"bob","timestamp":100},null]`)
-	msgs := readMessages(path)
+	msgs := mustReadMessages(t, path)
 	if len(msgs) != 1 || msgs[0] == nil || msgs[0].Message != "hi" {
 		t.Fatalf("messages = %+v, want only the non-null entry", msgs)
 	}
@@ -226,7 +235,7 @@ func TestMessagesAndPromptUseDifferentFiles(t *testing.T) {
 	if got := loadHistory(prompt); len(got) != 1 || got[0] != "typed line" {
 		t.Fatalf("prompt file = %v", got)
 	}
-	if got := readMessages(msgs); len(got) != 1 || got[0].Message != "hi" || got[0].Sender != "bob" {
+	if got := mustReadMessages(t, msgs); len(got) != 1 || got[0].Message != "hi" || got[0].Sender != "bob" {
 		t.Fatalf("message file = %+v", got)
 	}
 }
@@ -250,7 +259,7 @@ func TestCtrlLClearsViewKeepsHistory(t *testing.T) {
 	if len(app.slots[2].lines) != 1 {
 		t.Fatalf("other slot cleared: %q", app.slots[2].texts())
 	}
-	if got := len(readMessages(app.dirs.stateFile(app.devKey, "messages", src))); got != 2 {
+	if got := len(mustReadMessages(t, app.dirs.stateFile(app.devKey, "messages", src))); got != 2 {
 		t.Fatalf("clearing changed persisted history: %d entries", got)
 	}
 	if len(app.slots[1].hist) != 1 || app.slots[1].hist[0] != "remember" {
@@ -262,7 +271,7 @@ func TestCtrlLClearsViewKeepsHistory(t *testing.T) {
 	if lines := app.slots[1].texts(); len(lines) != 1 || !strings.HasSuffix(lines[0], "bob three") {
 		t.Fatalf("visible after clear = %q", lines)
 	}
-	msgs := readMessages(app.dirs.stateFile(app.devKey, "messages", src))
+	msgs := mustReadMessages(t, app.dirs.stateFile(app.devKey, "messages", src))
 	if len(msgs) != 3 || msgs[0].Message != "one" || msgs[1].Message != "two" || msgs[2].Message != "three" {
 		t.Fatalf("persisted after clear = %+v", msgs)
 	}
@@ -325,7 +334,7 @@ func TestMessageJSONSchema(t *testing.T) {
 		t.Fatalf("live message has queued: %+v", second)
 	}
 
-	back := readMessages(path)
+	back := mustReadMessages(t, path)
 	if back[0].Reps != 2 || back[1].Reps != 0 {
 		t.Fatalf("reps lost in round trip: %+v", back)
 	}
@@ -335,8 +344,50 @@ func TestMalformedMessagesFile(t *testing.T) {
 	app, src := stateApp(t)
 	path := app.dirs.stateFile(app.devKey, "messages", src)
 	writeFile(t, path, "{not json")
-	if got := readMessages(path); got != nil {
-		t.Fatalf("malformed file should read as empty, got %v", got)
+	if _, err := readMessages(path); err == nil {
+		t.Fatal("malformed file must return an error")
+	}
+
+	app.loadSourceMessages(app.slots[1].source)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("corrupt file still at original path: %v", err)
+	}
+	base := filepath.Base(path)
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var backup string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), base+".") {
+			backup = filepath.Join(filepath.Dir(path), e.Name())
+		}
+	}
+	if backup == "" {
+		t.Fatal("corrupt state file was not renamed")
+	}
+	suffix := strings.TrimPrefix(filepath.Base(backup), base+".")
+	if len(suffix) != 10 {
+		t.Fatalf("backup suffix = %q, want YYMMDDHHMM", suffix)
+	}
+	for _, r := range suffix {
+		if r < '0' || r > '9' {
+			t.Fatalf("backup suffix = %q, want digits", suffix)
+		}
+	}
+	if data, err := os.ReadFile(backup); err != nil || string(data) != "{not json" {
+		t.Fatalf("backup content = %q, %v", data, err)
+	}
+	ctl := strings.Join(app.slots[0].texts(), "|")
+	if !strings.Contains(ctl, "WARN state corrupted state file") || !strings.Contains(ctl, backup) {
+		t.Fatalf("control slot = %q, want corruption warning naming backup", ctl)
+	}
+
+	// A fresh state file can now be written.
+	app.addMsg(1, &message{Timestamp: 100, Sender: "bob", Message: "fresh"})
+	msgs := mustReadMessages(t, path)
+	if len(msgs) != 1 || msgs[0].Message != "fresh" {
+		t.Fatalf("new state file = %+v, want fresh message", msgs)
 	}
 }
 
@@ -361,7 +412,7 @@ func TestMessageHistoryLimit(t *testing.T) {
 	if got := app.slots[1].lines[0].msg.Message; got != "m5" {
 		t.Fatalf("oldest kept = %q, want m5", got)
 	}
-	msgs := readMessages(app.dirs.stateFile(app.devKey, "messages", src))
+	msgs := mustReadMessages(t, app.dirs.stateFile(app.devKey, "messages", src))
 	if len(msgs) != maxMessageHistory || msgs[0].Message != "m5" {
 		t.Fatalf("file = %d entries, first %q", len(msgs), msgs[0].Message)
 	}
@@ -371,7 +422,7 @@ func TestMessageHistoryEmptyWriteClearsStaleFile(t *testing.T) {
 	app, src := stateApp(t)
 	app.addMsg(1, &message{Timestamp: 1700000000, Sender: "bob", Message: "hello"})
 	path := app.dirs.stateFile(app.devKey, "messages", src)
-	if got := readMessages(path); len(got) != 1 {
+	if got := mustReadMessages(t, path); len(got) != 1 {
 		t.Fatalf("initial file entries = %d, want 1", len(got))
 	}
 
@@ -407,7 +458,7 @@ func TestMessageHistoryLoadTrims(t *testing.T) {
 	if got := next.slots[1].lines[0].msg.Message; got != "m10" {
 		t.Fatalf("oldest loaded = %q, want m10", got)
 	}
-	if got := readMessages(path); len(got) != maxMessageHistory || got[0].Message != "m10" {
+	if got := mustReadMessages(t, path); len(got) != maxMessageHistory || got[0].Message != "m10" {
 		t.Fatalf("file not trimmed: %d entries, first %q", len(got), got[0].Message)
 	}
 }
@@ -741,7 +792,7 @@ func TestRequestLinesPersist(t *testing.T) {
 	if strings.Join(back.slots[1].texts(), "|") != strings.Join(want, "|") {
 		t.Fatalf("restored = %q, want %q", back.slots[1].texts(), want)
 	}
-	msgs := readMessages(app.dirs.stateFile(app.devKey, "messages", src))
+	msgs := mustReadMessages(t, app.dirs.stateFile(app.devKey, "messages", src))
 	if len(msgs) != 2 || msgs[0].Message != "!zz" || !msgs[0].Own ||
 		msgs[1].Message != "010203" || msgs[1].Own {
 		t.Fatalf("history = %+v", msgs)
