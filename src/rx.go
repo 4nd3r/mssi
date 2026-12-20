@@ -1,12 +1,11 @@
 // Raw RX-log processing (PUSH_CODE_LOG_RX_DATA): every packet this radio heard,
 // including duplicates the device later drops. Channel texts are decrypted with
-// the channel PSKs; this is where repeats, scope labels, hop counts and DM ACK
-// packets are learned.
+// the channel PSKs; this is where repeats, scope labels and DM ACK packets are
+// learned.
 package main
 
 import (
 	"encoding/binary"
-	"strings"
 	"time"
 
 	"github.com/OwlShack/meshcore-go"
@@ -279,14 +278,6 @@ func (a *App) applyChanRec(rec *chanRec) {
 		a.logDebug("mesh", "meta channel=%s sender=%q ts=%d scope=%q text=%q",
 			channel, l.msg.Sender, l.msg.Timestamp, rec.scope, shortText(l.msg.Message))
 	}
-}
-
-// isSelf compares a sender name from a decrypted message with ours.
-func (a *App) isSelf(sender string) bool {
-	if a.self == "" {
-		return false
-	}
-	return strings.TrimSpace(sender) == strings.TrimSpace(a.self)
 }
 
 // pruneMeta forgets records older than ten minutes once the maps grow.

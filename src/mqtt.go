@@ -263,16 +263,6 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 	}
 	src := a.sourceForChannel(obs.key.ch)
 	if rec.line == nil {
-		// A self-named sender without a matching last line may be our own send
-		// in flight; do not show it twice. The observers are already counted and
-		// will be applied when the echo line appears.
-		if a.isSelf(obs.sender) {
-			last := lastMessageLine(src)
-			if last == nil || last.msg.Timestamp != obs.key.ts ||
-				last.msg.Sender != obs.sender || last.msg.Message != obs.text {
-				return
-			}
-		}
 		if i := a.autoBindSource(src); i < 0 && !a.sourceManual(src) {
 			a.logWarn("mesh", "no free slot: %s", a.formatChannel(obs.key.ts, obs.sender+": "+obs.text))
 		}

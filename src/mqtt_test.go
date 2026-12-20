@@ -216,6 +216,25 @@ func TestObserverSameNameDevice(t *testing.T) {
 	}
 }
 
+// A broker-only message from another node sharing our node name creates a line
+// normally instead of being suppressed.
+func TestObserverSameNameBrokerOnly(t *testing.T) {
+	app, _, _, _ := channelApp(t) // our name is "me"
+	app.observeChannelMessage(mqttObservation{
+		key:      chanKey{ch: 0, ts: 3700, sender: "me", text: "from other node"},
+		sender:   "me",
+		text:     "from other node",
+		observer: strings.Repeat("f", 64),
+	})
+	if len(app.slots[1].lines) != 1 {
+		t.Fatalf("lines = %d, want same-name broker-only message displayed", len(app.slots[1].lines))
+	}
+	l := app.slots[1].lines[0]
+	if l.msg == nil || l.msg.Sender != "me" || l.msg.Message != "from other node" || l.meta() != "1o" {
+		t.Fatalf("line = %+v meta = %q, want broker-only message with 1o", l.msg, l.meta())
+	}
+}
+
 // The RX log must not mistake a same-named device's message for one of ours:
 // its scope and copy count belong to the delivered line.
 func TestSameNameRadioLogScope(t *testing.T) {
