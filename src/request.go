@@ -1199,11 +1199,3 @@ func (a *App) checkSentFlood(prefix [6]byte, sr companion.SentResponse) {
 	a.logDebug("mesh", "route mirror: %s sent flood, local path cleared", c.Name)
 }
 
-// peerName is the name column for replies shown in a data slot: the slot's
-// contact/channel name.
-func (a *App) peerName(i int) string {
-	if i >= 0 && i < len(a.slots) && a.slots[i].target != nil {
-		return a.slots[i].target.name
-	}
-	return ""
-}

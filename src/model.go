@@ -187,8 +187,7 @@ type App struct {
 	pathMu   sync.Mutex    // serializes contact path read-modify-write updates
 	updates  *updateQueue  // closures posted by background work, applied in order
 
-	target string       // device path or address as given on the command line
-	mqtt   atomic.Int32 // MQTT broker state: mqttConnecting/Up
+	mqtt atomic.Int32 // MQTT broker state: mqttConnecting/Up
 
 	contacts []contact // set once, before Run
 	channels []chanInfo
