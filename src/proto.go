@@ -423,6 +423,7 @@ func (a *App) send(i int, text string) {
 			switch t.kind {
 			case channelKind:
 				a.trackSent(key, l)
+				a.raiseLineObs(l, a.observerCount(key))
 			case dmKind:
 				if hasAckTag {
 					a.markAck(l, ackTag)

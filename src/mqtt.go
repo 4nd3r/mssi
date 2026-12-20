@@ -263,8 +263,12 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 		// A self-named sender without a matching last line may be our own send
 		// in flight; do not show it twice. The observers are already counted and
 		// will be applied when the echo line appears.
-		if a.isSelf(obs.sender) && !sameSenderContent(lastMessageLine(src), obs.sender, obs.text) {
-			return
+		if a.isSelf(obs.sender) {
+			last := lastMessageLine(src)
+			if last == nil || last.msg.Timestamp != obs.key.ts ||
+				last.msg.Sender != obs.sender || last.msg.Message != obs.text {
+				return
+			}
 		}
 		if i := a.autoBindSource(src); i < 0 && !a.sourceManual(src) {
 			a.logWarn("mesh", "no free slot: %s", a.formatChannel(obs.key.ts, obs.sender+": "+obs.text))
@@ -297,14 +301,22 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 	a.setLineObs(obs, rec.line, len(set))
 }
 
-// setLineObs raises a line's MQTT observer count and persists the change.
-func (a *App) setLineObs(obs mqttObservation, l *line, n int) {
+// raiseLineObs raises a line's MQTT observer count and persists the change.
+func (a *App) raiseLineObs(l *line, n int) bool {
 	if l == nil || l.msg == nil || l.msg.Obs >= n {
-		return
+		return false
 	}
 	l.msg.Obs = n
 	a.saveSourceMessages(l.owner)
 	a.dirty = true
+	return true
+}
+
+// setLineObs raises a line's MQTT observer count and logs the update.
+func (a *App) setLineObs(obs mqttObservation, l *line, n int) {
+	if !a.raiseLineObs(l, n) {
+		return
+	}
 	a.logDebug("mqtt", "observers channel=%s sender=%q ts=%d count=%d text=%q",
 		a.channelRef(obs.key.ch), obs.sender, obs.key.ts, n, shortText(obs.text))
 }

@@ -211,6 +211,41 @@ func TestConsecutiveDedupeOnlyAdjacentMatching(t *testing.T) {
 	}
 }
 
+// An observer for a repeated own send arriving before its echo closure must not
+// merge into the previous send; the echo merge then counts it once and applies
+// the observer count.
+func TestObserverBeforeOwnEchoForRepeatedSend(t *testing.T) {
+	app, _, _, _ := channelApp(t)
+	const ts1, ts2 = 1000, 2000
+	old := app.addMsg(1, &message{
+		Timestamp: ts1, Sender: "me", Message: "hello", Own: true,
+		Scope: "#tartu", Confirm: []string{confirmObs, confirmReps},
+	})
+	key2 := chanKey{ch: 0, ts: ts2, sender: "me", text: "hello"}
+	app.observeChannelMessage(mqttObservation{
+		key: key2, sender: "me", text: "hello", observer: strings.Repeat("b", 64),
+	})
+	if len(app.slots[1].lines) != 1 || old.msg.Dup != 0 {
+		t.Fatalf("lines = %d dup = %d, want early observer left for the echo", len(app.slots[1].lines), old.msg.Dup)
+	}
+
+	l, merged := app.addMsgSrcMerged(app.slots[1].source, &message{
+		Timestamp: ts2, Sender: "me", Message: "hello", Own: true,
+		Scope: "#tartu", Confirm: []string{confirmObs, confirmReps},
+	})
+	if !merged || l != old {
+		t.Fatalf("echo did not merge into previous line")
+	}
+	app.trackSent(key2, l)
+	app.raiseLineObs(l, app.observerCount(key2))
+	if l.msg.Dup != 2 || l.unconfirmed() {
+		t.Fatalf("after echo dup = %d unconfirmed = %v, want dup 2 confirmed", l.msg.Dup, l.unconfirmed())
+	}
+	if got := l.meta(); got != "2x 1o #tartu" {
+		t.Fatalf("meta = %q, want 2x 1o #tartu", got)
+	}
+}
+
 // An own resend merges into the previous line: dup makes 2x visible while the
 // line stays unconfirmed (dimmed), and later repeats/observers update its meta.
 func TestConsecutiveDedupeOwnSendEvidenceLater(t *testing.T) {
