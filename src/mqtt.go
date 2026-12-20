@@ -70,6 +70,8 @@ func (a *App) mqttLoop(addr string) {
 	for {
 		lost := make(chan struct{})
 		var lostOnce sync.Once
+		var stateMu sync.Mutex
+		stateLost := false
 		opts := mqtt.NewClientOptions().
 			AddBroker("tcp://" + addr).
 			SetClientID(fmt.Sprintf("mssi-%s-%d", trimKey(a.devKey), os.Getpid())).
@@ -78,6 +80,9 @@ func (a *App) mqttLoop(addr string) {
 			SetConnectTimeout(10 * time.Second).
 			SetKeepAlive(30 * time.Second)
 		opts.SetConnectionLostHandler(func(_ mqtt.Client, _ error) {
+			stateMu.Lock()
+			stateLost = true
+			stateMu.Unlock()
 			lostOnce.Do(func() { close(lost) })
 			a.setMQTTState(mqttConnecting, "disconnected")
 		})
@@ -124,8 +129,12 @@ func (a *App) mqttLoop(addr string) {
 
 		attempt = 0
 		loggedFailure = false
-		a.setMQTTState(mqttUp, "")
-		a.post(func() { a.logInfo("mqtt", "connected") })
+		stateMu.Lock()
+		if !stateLost {
+			a.setMQTTState(mqttUp, "")
+			a.post(func() { a.logInfo("mqtt", "connected") })
+		}
+		stateMu.Unlock()
 		select {
 		case <-lost:
 		case <-a.stop:
