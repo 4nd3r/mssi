@@ -10,8 +10,8 @@ import (
 	"github.com/gdamore/tcell/v2"
 )
 
-// Stop unwinds background loops (currently the MQTT connection loop). It is
-// safe to call once after Run returns.
+// Stop signals background loops (currently the MQTT connection loop) to exit.
+// It is safe to call once after Run returns.
 func (a *App) Stop() {
 	a.stopOnce.Do(func() { close(a.stop) })
 }
