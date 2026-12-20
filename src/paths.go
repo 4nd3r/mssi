@@ -5,6 +5,7 @@ package main
 import (
 	"crypto/md5"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -80,12 +81,15 @@ func (d dirs) ensure() error {
 // maxPromptHistory caps the prompt history per source or control slot.
 const maxPromptHistory = 100
 
-// loadHistory reads a prompt history file, one entry per line. A missing or
-// unreadable file is an empty history; a file over the cap is trimmed.
-func loadHistory(path string) []string {
+// readHistoryFile reads a prompt history file, one entry per line. A missing
+// file is empty with no error; read failures return an error.
+func readHistoryFile(path string) ([]string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
 	}
 	var out []string
 	for _, ln := range strings.Split(string(b), "\n") {
@@ -93,6 +97,16 @@ func loadHistory(path string) []string {
 		if ln != "" {
 			out = append(out, ln)
 		}
+	}
+	return out, nil
+}
+
+// loadHistory reads a prompt history file, returning nil on error and trimming
+// over-cap files. Used by tests and callers that do not own state recovery.
+func loadHistory(path string) []string {
+	out, err := readHistoryFile(path)
+	if err != nil {
+		return nil
 	}
 	if len(out) > maxPromptHistory {
 		out = out[len(out)-maxPromptHistory:]

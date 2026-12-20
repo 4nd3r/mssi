@@ -3,6 +3,24 @@
 
 package main
 
+import (
+	"fmt"
+	"os"
+	"time"
+)
+
+// quarantineStateFile renames a corrupt/unreadable state file aside, logs a
+// warning, and returns true when a fresh file can be started.
+func (a *App) quarantineStateFile(path string, err error) bool {
+	backup := path + "." + time.Now().Format("0601021504")
+	if rerr := os.Rename(path, backup); rerr != nil {
+		a.noteStateErr(fmt.Errorf("corrupted state file %s: %v; rename failed: %w", path, err, rerr))
+		return false
+	}
+	a.logWarn("state", "corrupted state file %s: %v; renamed to %s", path, err, backup)
+	return true
+}
+
 // historyMove walks the current source's prompt history; d > 0 goes back in time.
 func (a *App) historyMove(d int) {
 	s := a.slots[a.cur]
@@ -80,6 +98,18 @@ func (a *App) loadHistorySource(dst *source, source string) {
 	dst.draft = ""
 	dst.hist = nil
 	if a.dirs.state != "" && a.devKey != "" && source != "" {
-		dst.hist = loadHistory(a.dirs.stateFile(a.devKey, "prompt", source))
+		path := a.dirs.stateFile(a.devKey, "prompt", source)
+		hist, err := readHistoryFile(path)
+		if err != nil {
+			if !a.quarantineStateFile(path, err) {
+				return
+			}
+			hist = nil
+		}
+		if len(hist) > maxPromptHistory {
+			hist = hist[len(hist)-maxPromptHistory:]
+			a.noteStateErr(writeHistory(path, hist))
+		}
+		dst.hist = hist
 	}
 }

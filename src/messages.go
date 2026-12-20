@@ -5,7 +5,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"time"
 )
@@ -357,12 +356,9 @@ func (a *App) loadSourceMessages(s *source) {
 	path := a.dirs.stateFile(a.devKey, "messages", s.histSource)
 	msgs, err := readMessages(path)
 	if err != nil {
-		backup := path + "." + time.Now().Format("0601021504")
-		if rerr := os.Rename(path, backup); rerr != nil {
-			a.noteStateErr(fmt.Errorf("corrupted message history %s: %v; rename failed: %w", path, err, rerr))
+		if !a.quarantineStateFile(path, err) {
 			return
 		}
-		a.logWarn("state", "corrupted state file %s: %v; renamed to %s", path, err, backup)
 		msgs = nil
 	}
 	if len(msgs) > maxMessageHistory {

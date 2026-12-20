@@ -335,3 +335,38 @@ func (s *slot) histFile(t *testing.T, entries ...string) {
 	t.Helper()
 	s.hist = entries
 }
+
+func TestCorruptPromptHistoryQuarantined(t *testing.T) {
+	app, src := stateApp(t)
+	path := app.dirs.stateFile(app.devKey, "prompt", src)
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	app.loadHistorySource(app.slots[1].source, src)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("unreadable prompt file still present: %v", err)
+	}
+	base := filepath.Base(path)
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := ""
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), base+".") {
+			backup = filepath.Join(filepath.Dir(path), e.Name())
+		}
+	}
+	if backup == "" {
+		t.Fatal("corrupt prompt file was not renamed")
+	}
+	ctl := strings.Join(app.slots[0].texts(), "|")
+	if !strings.Contains(ctl, "WARN state corrupted state file") || !strings.Contains(ctl, backup) {
+		t.Fatalf("control slot = %q, want corruption warning naming backup", ctl)
+	}
+	app.slots[1].histSource = src
+	app.recordHistory(app.slots[1], "fresh")
+	if got := loadHistory(path); len(got) != 1 || got[0] != "fresh" {
+		t.Fatalf("fresh prompt history = %v, want [fresh]", got)
+	}
+}
