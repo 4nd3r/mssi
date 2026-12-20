@@ -1203,4 +1203,3 @@ func (a *App) checkSentFlood(prefix [6]byte, sr companion.SentResponse) {
 	a.setContactPath(c)
 	a.logDebug("mesh", "route mirror: %s sent flood, local path cleared", c.Name)
 }
-
