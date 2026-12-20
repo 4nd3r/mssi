@@ -176,26 +176,32 @@ func (a *App) addMsg(i int, m *message) *line {
 	return a.addMsgSrc(a.slots[i].source, m)
 }
 
-// addMsgSrc appends a chat line to a source and persists its messages. A
-// message with the same sender and content as the source's last visible
-// message is merged into that line instead of appended.
+// addMsgSrc appends a chat line to a source and persists its messages.
 func (a *App) addMsgSrc(src *source, m *message) *line {
+	l, _ := a.addMsgSrcMerged(src, m)
+	return l
+}
+
+// addMsgSrcMerged appends a chat line to a source and persists its messages,
+// reporting whether the message merged into the previous line. A message with
+// the same sender and content as the source's last visible message merges.
+func (a *App) addMsgSrcMerged(src *source, m *message) (*line, bool) {
 	if src == nil || m == nil {
-		return nil
+		return nil, false
 	}
 	if l := lastMessageLine(src); sameSenderContent(l, m.Sender, m.Message) {
-		return a.mergeConsecutive(src, l)
+		return a.mergeConsecutive(src, l), true
 	}
 	l := a.addLineSrc(src, messageText(m))
 	if l == nil {
-		return nil
+		return nil, false
 	}
 	oldRows := a.lineRows(l)
 	l.msg = m
 	a.adjustScrolledLineFor(src, l, oldRows)
 	a.trimSourceMessages(src)
 	a.saveSourceMessages(src)
-	return l
+	return l, false
 }
 
 // lastMessageLine returns the source's last visible message line, or nil.

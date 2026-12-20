@@ -37,6 +37,7 @@ func textKey(body string) string {
 // sent it, its scope label, and the shortest hop count seen across copies.
 type chanRec struct {
 	line     *line
+	skipMeta bool // duplicate key merged into an earlier line: observers only
 	scope    string
 	haveHops bool // hops is known
 	hops     int  // shortest hop count heard; 0 = direct
@@ -241,7 +242,7 @@ func (a *App) groupDecoded(chIdx int, m *meshcore.GroupTextPayload, pkt *meshcor
 // applyChanRec copies what the record knows onto the message line.
 func (a *App) applyChanRec(rec *chanRec) {
 	l := rec.line
-	if l == nil || l.msg == nil {
+	if l == nil || l.msg == nil || rec.skipMeta {
 		return
 	}
 	changed := false

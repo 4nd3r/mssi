@@ -774,7 +774,7 @@ func (a *App) channelMessageFrom(idx int, ts uint32, pathLen byte, text string, 
 			rec.haveHops = true
 		}
 	}
-	l := a.addMsgSrc(src, &message{
+	l, merged := a.addMsgSrcMerged(src, &message{
 		Timestamp: ts,
 		Sender:    nick,
 		Message:   body,
@@ -783,7 +783,15 @@ func (a *App) channelMessageFrom(idx int, ts uint32, pathLen byte, text string, 
 	if l == nil {
 		return
 	}
-	rec.line = l
+	if merged {
+		if rec.line != l {
+			rec.line = l
+			rec.skipMeta = true
+		}
+	} else {
+		rec.line = l
+		rec.skipMeta = false
+	}
 	a.applyChanRec(rec)
 }
 

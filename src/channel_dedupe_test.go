@@ -27,13 +27,13 @@ func TestChannelDeliveryMergesRestored(t *testing.T) {
 		t.Fatalf("lines = %d, want the delivery merged into the restored one", n)
 	}
 	l := app.slots[1].lines[0]
-	if got := l.meta(); got != "2x 1h 6o #tartu" {
-		t.Fatalf("meta = %q, want 2x plus the delivery's hops and the restored scope/observers", got)
+	if got := l.meta(); got != "2x 6o #tartu" {
+		t.Fatalf("meta = %q, want 2x with the restored line's meta kept", got)
 	}
 }
 
-// A delivery merging into restored history must not overwrite scope or a
-// shorter hop count already learned from RX/delivery data.
+// A duplicate delivery merging into restored history must not overwrite the
+// restored line's meta.
 func TestChannelDeliveryMergePreservesKnownMeta(t *testing.T) {
 	app := testApp()
 	app.channels = []chanInfo{{Idx: 0, Name: "YKNchan"}}
@@ -57,12 +57,44 @@ func TestChannelDeliveryMergePreservesKnownMeta(t *testing.T) {
 	if n := len(app.slots[1].lines); n != 1 {
 		t.Fatalf("lines = %d, want merged line", n)
 	}
-	if got := app.slots[1].lines[0].meta(); got != "2x 1h #ee" {
-		t.Fatalf("meta = %q, want 2x plus preserved scope and shortest hops", got)
+	if got := app.slots[1].lines[0].meta(); got != "2x 3h" {
+		t.Fatalf("meta = %q, want 2x with the stored hops kept", got)
 	}
 	rec = app.chanRec(key)
-	if rec.scope != "#ee" || rec.hops != 1 || !rec.haveHops {
-		t.Fatalf("rec = %+v, want scope #ee and shortest hops 1", rec)
+	if rec.scope != "#ee" || rec.hops != 1 || !rec.haveHops || !rec.skipMeta {
+		t.Fatalf("rec = %+v, want scope #ee, shortest hops 1 and skipped meta", rec)
+	}
+}
+
+// A merged duplicate's later RX copies and observers must not change the
+// previous line's scope or hops; observers still increment its count.
+func TestChannelDuplicateKeepsMetaAcrossLaterRXAndObservers(t *testing.T) {
+	app, psk, entry, _ := channelApp(t)
+	const ts1, ts2 = 1000, 2000
+	tartu := meshcore.NewRegion("#tartu")
+
+	app.channelMessage(0, ts1, meshcore.MakePathLen(1, 2), "bob: hi")
+	l := app.slots[1].lines[0]
+	feedLog(t, app, scopedPacket(t, psk, entry.Hash, ts1, "bob", "hi", 2, tartu))
+	if got := l.meta(); got != "2h #tartu" {
+		t.Fatalf("first meta = %q, want 2h #tartu", got)
+	}
+
+	app.channelMessage(0, ts2, meshcore.MakePathLen(1, 1), "bob: hi")
+	if len(app.slots[1].lines) != 1 || l.msg.Dup != 2 {
+		t.Fatalf("after duplicate lines = %d dup = %d, want one line dup 2", len(app.slots[1].lines), l.msg.Dup)
+	}
+	feedLog(t, app, scopedPacket(t, psk, entry.Hash, ts2, "bob", "hi", 0, nil))
+	key := chanKey{ch: 0, ts: ts2, sender: "bob", text: textKey("hi")}
+	app.observeChannelMessage(mqttObservation{
+		key: key, sender: "bob", text: "hi", scope: "#ee",
+		observer: strings.Repeat("a", 64),
+	})
+	if len(app.slots[1].lines) != 1 || l.msg.Dup != 2 {
+		t.Fatalf("after observer lines = %d dup = %d, want one line dup 2", len(app.slots[1].lines), l.msg.Dup)
+	}
+	if got := l.meta(); got != "2x 2h 1o #tartu" {
+		t.Fatalf("meta = %q, want duplicate meta ignored but observer count incremented", got)
 	}
 }
 

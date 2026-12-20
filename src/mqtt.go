@@ -269,7 +269,7 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 		if i := a.autoBindSource(src); i < 0 && !a.sourceManual(src) {
 			a.logWarn("mesh", "no free slot: %s", a.formatChannel(obs.key.ts, obs.sender+": "+obs.text))
 		}
-		l := a.addMsgSrc(src, &message{
+		l, merged := a.addMsgSrcMerged(src, &message{
 			Timestamp: obs.key.ts,
 			Sender:    obs.sender,
 			Message:   obs.text,
@@ -278,7 +278,15 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 		if l == nil {
 			return
 		}
-		rec.line = l
+		if merged {
+			if rec.line != l {
+				rec.line = l
+				rec.skipMeta = true
+			}
+		} else {
+			rec.line = l
+			rec.skipMeta = false
+		}
 		a.logDebug("mqtt", "new channel=%s sender=%q ts=%d observers=%d text=%q",
 			a.channelRef(obs.key.ch), obs.sender, obs.key.ts, len(set), shortText(obs.text))
 		a.applyChanRec(rec)
