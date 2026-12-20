@@ -1388,3 +1388,16 @@ func TestEarlyReqsBoundedAndIgnoresConsumed(t *testing.T) {
 		t.Fatal("duplicate reply after takeEarlyReq was buffered")
 	}
 }
+
+func TestMultiplePendingRepliesMarked(t *testing.T) {
+	app := testApp()
+	prefix := [6]byte{9, 9, 9, 9, 9, 9}
+	l1 := &line{msg: &message{}}
+	l2 := &line{msg: &message{}}
+	app.awaitReply(prefix, replyDiscovery, l1)
+	app.awaitReply(prefix, replyDiscovery, l2)
+	app.replyReceived(prefix, replyDiscovery)
+	if !l1.msg.Reply || !l2.msg.Reply {
+		t.Fatalf("both queued echoes should be replied: %+v %+v", l1.msg, l2.msg)
+	}
+}

@@ -107,20 +107,23 @@ func (a *App) awaitReply(prefix [6]byte, kind string, l *line) {
 	}
 	a.trackRequest(l)
 	if a.pendingReplies == nil {
-		a.pendingReplies = make(map[pendingReplyKey]*line)
+		a.pendingReplies = make(map[pendingReplyKey][]*line)
 	}
-	a.pendingReplies[pendingReplyKey{prefix: prefix, kind: kind}] = l
+	key := pendingReplyKey{prefix: prefix, kind: kind}
+	a.pendingReplies[key] = append(a.pendingReplies[key], l)
 }
 
-// replyReceived marks the waiting request echo replied and clears its dim.
+// replyReceived marks waiting request echoes replied and clears their dim.
 func (a *App) replyReceived(prefix [6]byte, kind string) {
 	key := pendingReplyKey{prefix: prefix, kind: kind}
-	l, ok := a.pendingReplies[key]
+	lines, ok := a.pendingReplies[key]
 	if !ok {
 		return
 	}
 	delete(a.pendingReplies, key)
-	a.markReplied(l)
+	for _, l := range lines {
+		a.markReplied(l)
+	}
 }
 
 // markReplied marks a request echo as having received a matched reply.
@@ -148,8 +151,18 @@ func (a *App) abandonRequest(l *line) {
 // only if it still points at this echo, then clears the echo's pending dim.
 func (a *App) cancelPendingReply(prefix [6]byte, kind string, l *line) {
 	key := pendingReplyKey{prefix: prefix, kind: kind}
-	if cur, ok := a.pendingReplies[key]; ok && cur == l {
-		delete(a.pendingReplies, key)
+	if lines, ok := a.pendingReplies[key]; ok {
+		kept := lines[:0]
+		for _, cur := range lines {
+			if cur != l {
+				kept = append(kept, cur)
+			}
+		}
+		if len(kept) == 0 {
+			delete(a.pendingReplies, key)
+		} else {
+			a.pendingReplies[key] = kept
+		}
 	}
 	a.abandonRequest(l)
 }
@@ -625,9 +638,9 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 		// Path discovery; when the response arrives, PUSH_PATH_DISCOVERY_RESPONSE
 		// applies the received-via path to the contact.
 		if a.pathApply == nil {
-			a.pathApply = make(map[[6]byte]bool)
+			a.pathApply = make(map[[6]byte]*line)
 		}
-		a.pathApply[prefix] = true
+		a.pathApply[prefix] = l
 		a.awaitReply(prefix, replyDiscovery, l)
 		go func() {
 			_, err := a.rfRequest(
@@ -635,7 +648,9 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 				10*time.Second, companion.RespSent, companion.RespErr)
 			if err != nil {
 				a.post(func() {
-					delete(a.pathApply, prefix)
+					if a.pathApply[prefix] == l {
+						delete(a.pathApply, prefix)
+					}
 					a.cancelPendingReply(prefix, replyDiscovery, l)
 					a.logError("mesh", "path %s: %v", who, err)
 				})
@@ -774,7 +789,6 @@ func (a *App) doDiscover(s *slot, l *line) {
 		return
 	}
 	prefix := c.prefix6()
-	delete(a.pathApply, prefix) // informative only: never apply the reply path
 	a.awaitReply(prefix, replyDiscovery, l)
 	go func() {
 		_, err := a.rfRequest(

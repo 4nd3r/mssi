@@ -625,7 +625,7 @@ func (a *App) handlePush(r companion.Response) {
 				"received via " + formatPath(c.OutPathLen, c.OutPath),
 				"replied via " + formatPath(c.InPathLen, c.InPath),
 			})
-			if a.pathApply[c.PubKeyPrefix] {
+			if a.pathApply[c.PubKeyPrefix] != nil {
 				delete(a.pathApply, c.PubKeyPrefix)
 				if lc, ok := a.contactByPrefix(c.PubKeyPrefix); ok {
 					pathLen := canonicalPathLen(c.OutPathLen)

@@ -225,8 +225,8 @@ type App struct {
 	earlyReqs      map[uint32][]byte         // binary replies that beat tag registration
 	earlyReqAt     map[uint32]uint32         // local unix time each earlyReqs entry arrived
 	consumedReqs   map[uint32]uint32         // tags already matched, ignore duplicate replies
-	pathApply      map[[6]byte]bool          // bare "path" discovery: apply reply path
-	pendingReplies map[pendingReplyKey]*line // prefix-correlated replies (login/status/telemetry/discovery)
+	pathApply      map[[6]byte]*line            // bare "path" discovery: apply reply path
+	pendingReplies map[pendingReplyKey][]*line // prefix-correlated replies (login/status/telemetry/discovery)
 	chanMeta       map[chanKey]*chanRec
 	observers      map[chanKey]map[string]bool // MQTT observers per channel message
 	observerAt     map[chanKey]uint32          // local unix time each observers key was added

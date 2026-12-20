@@ -308,9 +308,17 @@ func (a *App) forgetLine(l *line) {
 			delete(a.pendingAck, k)
 		}
 	}
-	for k, ln := range a.pendingReplies {
-		if ln == l {
+	for k, lines := range a.pendingReplies {
+		kept := lines[:0]
+		for _, ln := range lines {
+			if ln != l {
+				kept = append(kept, ln)
+			}
+		}
+		if len(kept) == 0 {
 			delete(a.pendingReplies, k)
+		} else {
+			a.pendingReplies[k] = kept
 		}
 	}
 	for k, req := range a.pendingReqs {
