@@ -349,7 +349,7 @@ func wrapLine(l *line, width int) []row {
 	indent := hangIndent(l)
 	firstW := width - reserve
 	contW := width - indent
-	if contW < 1 {
+	if contW < 2 {
 		indent = 0
 		contW = width
 	}

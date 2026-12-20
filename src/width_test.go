@@ -274,3 +274,20 @@ func TestNarrowBarOmitsRightInsteadOfOverwritingInput(t *testing.T) {
 		t.Fatalf("bar = %q, right indicator must be omitted when it does not fit", bar)
 	}
 }
+
+func TestNarrowContinuationKeepsWideGrapheme(t *testing.T) {
+	l := &line{text: "12:34:56 a🤖b🤖c"}
+	rows := wrapLine(l, 10)
+	var all strings.Builder
+	var text strings.Builder
+	for _, r := range rows {
+		if textWidth(r.text()) > 10 {
+			t.Fatalf("row %q width %d exceeds 10", r.text(), textWidth(r.text()))
+		}
+		all.WriteString(strings.TrimLeft(r.text(), " "))
+		text.WriteString(r.text())
+	}
+	if !strings.Contains(all.String(), "🤖") || strings.Count(all.String(), "🤖") != 2 {
+		t.Fatalf("wrapped rows lost wide graphemes: %q", text.String())
+	}
+}
