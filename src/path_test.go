@@ -2,12 +2,32 @@ package main
 
 import (
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/OwlShack/meshcore-go"
 	"github.com/OwlShack/meshcore-go/companion"
 )
+
+func TestWriteAtomicRemovesTempOnRenameError(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAtomic(target, []byte("data")); err == nil {
+		t.Fatal("rename onto a directory must fail")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "target" {
+		t.Fatalf("leftover files after failed rename: %v", entries)
+	}
+}
 
 func TestSetContactPath(t *testing.T) {
 	app := testApp()
