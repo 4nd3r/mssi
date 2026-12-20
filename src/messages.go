@@ -223,8 +223,12 @@ func (a *App) mergeConsecutive(src *source, l *line, m *message) *line {
 	return l
 }
 
+// maxDupTimes caps the persisted duplicate timestamps per line.
+const maxDupTimes = 8
+
 // addTimestamp records a distinct sender timestamp merged into the line; it
-// reports whether the timestamp was new.
+// reports whether the timestamp was new. Once the duplicate list is full, new
+// timestamps are ignored.
 func (m *message) addTimestamp(ts uint32) bool {
 	if ts == m.Timestamp {
 		return false
@@ -233,6 +237,9 @@ func (m *message) addTimestamp(ts uint32) bool {
 		if seen == ts {
 			return false
 		}
+	}
+	if len(m.Dup) >= maxDupTimes {
+		return false
 	}
 	m.Dup = append(m.Dup, ts)
 	return true

@@ -295,7 +295,7 @@ stable sorted key order. Optional fields are omitted when zero/false/nil.
 |---|---|
 | `ack` | our DM was ACKed |
 | `confirm` | message fields that can confirm this own send; any one clears the unconfirmed dim: `["obs","reps"]` for channel chat, `["ack"]` for plain DM chat, `["reply"]` for reply-capable request echoes; omitted when no confirmation is possible |
-| `dup` | list of sender timestamps of additional consecutive identical messages merged into this line; the first occurrence stays in `timestamp`, absent = one occurrence; another sighting of an already stored timestamp does not append |
+| `dup` | list of sender timestamps of additional consecutive identical messages merged into this line; the first occurrence stays in `timestamp`, absent = one occurrence; capped at 8 entries (messages beyond the cap are not counted); another sighting of an already stored timestamp does not append |
 | `message` | message body text |
 | `obs` | MQTT observer count across message occurrences: each new observer for a packet key adds one; the same observer republishing the same packet key counts once |
 | `own` | message we sent (our echo line) |
@@ -421,9 +421,11 @@ sender name and content merge; a message in between breaks the match, so
 timestamp and its meta unchanged. The `dup` field holds the distinct sender
 timestamps of additional duplicates; another sighting of the first timestamp or
 of one already in `dup` (for example restored history plus a radio delivery)
-merges without appending, while a different timestamp is appended. The
-duplicate's own meta is ignored. Later observations, repeats or replies still
-update the merged line as they arrive: each RX copy of a merged duplicate
+merges without appending, while a different timestamp is appended up to 8
+entries. Consecutive identical messages beyond the cap are merged into the line
+but not counted in `dup`. The duplicate's own meta is ignored. Later
+observations, repeats or replies still update the merged line as they arrive:
+each RX copy of a merged duplicate
 increments `Nr`, and each new observer of a duplicate packet key increments
 `No`; the same observer republishing the same packet key counts once. Sender
 timestamps are one-second resolution, so the same sender sending identical

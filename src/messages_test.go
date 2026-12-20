@@ -834,3 +834,22 @@ func TestSendFailureText(t *testing.T) {
 		t.Fatalf("failure text = %q", got)
 	}
 }
+
+func TestDupTimestampsCapped(t *testing.T) {
+	app := testApp()
+	app.slots[1].target = &target{kind: "channel", name: "Public"}
+	for i := 0; i < 12; i++ {
+		app.addMsg(1, &message{Timestamp: uint32(100 + i), Sender: "bob", Message: "hi"})
+	}
+	l := app.slots[1].lines[0]
+	if len(l.msg.Dup) != maxDupTimes || l.msg.Dup[0] != 101 || l.msg.Dup[maxDupTimes-1] != 108 {
+		t.Fatalf("dup list = %v, want 101..108", l.msg.Dup)
+	}
+	if got := l.meta(); got != "9x" {
+		t.Fatalf("meta = %q, want 9x capped", got)
+	}
+	app.addMsg(1, &message{Timestamp: 200, Sender: "bob", Message: "hi"})
+	if len(l.msg.Dup) != maxDupTimes || l.meta() != "9x" {
+		t.Fatalf("after cap dup = %v meta = %q, want unchanged", l.msg.Dup, l.meta())
+	}
+}
