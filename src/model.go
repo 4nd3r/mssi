@@ -140,6 +140,9 @@ type source struct {
 	histPos    int      // steps back from the newest entry; 0 = not browsing
 	draft      string   // input saved when history browsing started
 	histSource string   // channel PSK or contact pubkey in hex (control: device key)
+
+	lastSendSec  uint32 // Unix second of the last submitted data-slot line
+	lastSendText string // text of that line, to ignore a same-second repeat
 }
 
 // slot is one keyboard-selectable view: the control slot or a binding to one

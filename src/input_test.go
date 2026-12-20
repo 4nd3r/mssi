@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 )
@@ -258,5 +259,29 @@ func TestInputBinds(t *testing.T) {
 	if len(app.input) != 0 || app.curPos != 0 || app.slots[1].histPos != 0 || app.slots[1].draft != "" {
 		t.Fatalf("ctrl+c left input=%q pos=%d histPos=%d draft=%q",
 			string(app.input), app.curPos, app.slots[1].histPos, app.slots[1].draft)
+	}
+}
+
+func TestSubmitBlocksSameSecondRepeat(t *testing.T) {
+	app := testApp()
+	app.slots[1].target = &target{kind: dmKind, name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[1].mode = modeRequest
+	app.cur = 1
+	app.slots[1].lastSendSec = uint32(time.Now().Unix())
+	app.slots[1].lastSendText = "same"
+	app.input = []rune("same")
+	app.curPos = 4
+	app.submit()
+	if string(app.input) != "same" || len(app.slots[1].lines) != 0 || len(app.slots[0].lines) != 0 {
+		t.Fatalf("same-second repeat was not ignored: input=%q lines=%q control=%q",
+			string(app.input), app.slots[1].texts(), app.slots[0].texts())
+	}
+
+	// Different text in the same second is still accepted.
+	app.input = []rune("other")
+	app.curPos = 5
+	app.submit()
+	if string(app.input) != "" || len(app.slots[1].lines) != 1 {
+		t.Fatalf("different text was blocked: input=%q lines=%q", string(app.input), app.slots[1].texts())
 	}
 }

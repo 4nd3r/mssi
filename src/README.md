@@ -386,11 +386,12 @@ matching reply arrives. CLI commands, local/no-air requests (`!info`,
 are never dimmed.
 
 Messages are sent once. `mssi` never retries a send automatically. To retry,
-recall the text with `up` and submit again. Use the meta to judge: if observers
-or repeats appeared, it got out. A consecutive resend with the same text merges
-into the previous line and increments `<n>x`, staying dimmed until observations
-or repeats arrive; if another message arrived in between, the resend stays a
-separate line.
+recall the text with `up` and submit again. Submitting the same text to the
+same data slot again within the same Unix second is ignored without feedback:
+`Enter` does nothing and the input stays in the prompt — wait for the next
+second. A later consecutive resend with the same text merges into the previous
+line and increments `<n>x`, staying dimmed until observations or repeats arrive;
+if another message arrived in between, the resend stays a separate line.
 
 ## Message meta
 
