@@ -36,7 +36,7 @@ func textKey(body string) string {
 // sent it, its scope label, and copies heard before its line was attached.
 type chanRec struct {
 	line     *line
-	skipMeta bool // duplicate key merged into an earlier line: observers/repeats only
+	skipMeta bool // duplicate key merged into an earlier line: suppress scope updates
 	scope    string
 	copies   int    // RX-log copies awaiting a line to attach to
 	at       uint32 // local unix time when this record was created
