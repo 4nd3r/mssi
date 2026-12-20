@@ -26,7 +26,7 @@ func (a *App) submit() {
 	if text == "" {
 		return
 	}
-	if limit > 0 && len(text) > limit {
+	if limit >= 0 && len(text) > limit {
 		a.logWarn("ui", "message too long: %d/%d bytes", len(text), limit)
 		return
 	}

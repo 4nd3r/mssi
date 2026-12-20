@@ -100,7 +100,7 @@ func (a *App) drawBar(row, w int) {
 		}
 	}
 	counter := ""
-	if lim := a.inputLimit(); lim > 0 && len(a.input) > 0 {
+	if lim := a.inputLimit(); lim >= 0 && len(a.input) > 0 {
 		if used := inputBytes(a.input); used*2 > lim {
 			rem := lim - used
 			if rem < 0 {

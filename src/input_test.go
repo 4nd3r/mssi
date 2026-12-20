@@ -29,8 +29,8 @@ func TestInputLimit(t *testing.T) {
 	if got := app.inputLimitFor(3); got != 153 {
 		t.Errorf("room dm limit = %d, want 153", got)
 	}
-	if got := app.inputLimitFor(0); got != 0 {
-		t.Errorf("control limit = %d, want 0 (none)", got)
+	if got := app.inputLimitFor(0); got != noInputLimit {
+		t.Errorf("control limit = %d, want %d (none)", got, noInputLimit)
 	}
 	app.cur = 1
 	if got := app.inputLimit(); got != 146 {
@@ -39,6 +39,10 @@ func TestInputLimit(t *testing.T) {
 	app.self = ""
 	if got := app.inputLimitFor(1); got != 153 {
 		t.Errorf("empty-name channel limit = %d, want 153", got)
+	}
+	app.self = strings.Repeat("x", maxTextLen)
+	if got := app.inputLimitFor(1); got != 0 {
+		t.Errorf("overlong-name channel limit = %d, want 0", got)
 	}
 }
 

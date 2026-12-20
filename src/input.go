@@ -5,8 +5,11 @@ package main
 // with strlen, so it is a UTF-8 byte budget.
 const maxTextLen = 160
 
+// noInputLimit marks slots without a byte limit (the control slot).
+const noInputLimit = -1
+
 // inputLimitFor returns the maximum message size in UTF-8 bytes for slot i, or
-// 0 when the slot has no limit (the control slot).
+// noInputLimit when the slot has no limit.
 //
 // The firmware's hard limit is MAX_TEXT_LEN (160 bytes, strlen). A channel
 // message is sent as "<node_name>: <text>", so its body budget shrinks by the
@@ -23,11 +26,11 @@ const maxTextLen = 160
 // dropped. Use the stricter, repeat-visible budget for channels.
 func (a *App) inputLimitFor(i int) int {
 	if i <= 0 || i >= len(a.slots) {
-		return 0
+		return noInputLimit
 	}
 	t := a.slots[i].target
 	if t == nil {
-		return 0
+		return noInputLimit
 	}
 	switch t.kind {
 	case channelKind:
@@ -43,7 +46,7 @@ func (a *App) inputLimitFor(i int) int {
 		// the RX log. Use the repeat-visible budget for DMs too.
 		return 153
 	}
-	return 0
+	return noInputLimit
 }
 
 // inputLimit is the limit for the focused slot.
@@ -54,7 +57,7 @@ func inputBytes(r []rune) int { return len(string(r)) }
 
 // clampInput drops runes from the end until the text fits max bytes.
 func clampInput(r []rune, max int) []rune {
-	if max <= 0 {
+	if max < 0 {
 		return r
 	}
 	total := 0

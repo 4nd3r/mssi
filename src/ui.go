@@ -171,7 +171,7 @@ func (a *App) handleKey(e *tcell.EventKey) {
 		if e.Modifiers()&tcell.ModCtrl != 0 {
 			return // Ctrl combinations are controls, never text input
 		}
-		if max := a.inputLimit(); max > 0 && inputBytes(a.input)+len(string(e.Rune())) > max {
+		if max := a.inputLimit(); max >= 0 && inputBytes(a.input)+len(string(e.Rune())) > max {
 			return
 		}
 		a.input = append(a.input[:a.curPos], append([]rune{e.Rune()}, a.input[a.curPos:]...)...)
