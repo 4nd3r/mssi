@@ -340,6 +340,7 @@ func (a *App) send(i int, text string) {
 		ts := uint32(time.Now().Unix())
 		var err error
 		var ackTag uint32
+		var hasAckTag bool
 		var sr companion.SentResponse
 		var hasSent bool
 		scope := plan.label // the scope our own channel message goes out on
@@ -375,8 +376,11 @@ func (a *App) send(i int, text string) {
 			if err == nil {
 				if sresp, ok := res.Resp.Data.(companion.SentResponse); ok {
 					sr, hasSent = sresp, true
-					if sresp.Tag != 0 {
-						ackTag = sresp.Tag
+					switch {
+					case sresp.HasExtended:
+						ackTag, hasAckTag = sresp.Tag, true
+					case sresp.HasAckCode:
+						ackTag, hasAckTag = sresp.AckCode, true
 					}
 				}
 			}
@@ -420,7 +424,7 @@ func (a *App) send(i int, text string) {
 			case channelKind:
 				a.trackSent(key, l)
 			case dmKind:
-				if ackTag != 0 {
+				if hasAckTag {
 					a.markAck(l, ackTag)
 				}
 			}
