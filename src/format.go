@@ -32,6 +32,7 @@ func sortName(name string) string {
 const maxContactName = 23
 
 // truncateWidth cuts s to at most w terminal cells, marking the cut with "…".
+// A non-positive w disables truncation and returns s unchanged.
 func truncateWidth(s string, w int) string {
 	if textWidth(s) <= w || w <= 0 {
 		return s

@@ -96,8 +96,8 @@ func loadScopeConfig(path string) (*scopeConfig, error) {
 
 // resolveScopePrecedence makes a usable (list) declaration win over a
 // known-only (null) one with the same name, regardless of their order in the
-// file. Duplicate keys are the only way both can appear; keeping this explicit
-// also keeps entries and the known-region list free of losers.
+// file. Losing known-only entries are removed; duplicate usable entries stay
+// in entries while the known-region list is deduped below.
 func (c *scopeConfig) resolveScopePrecedence() {
 	usable := make(map[string]bool, len(c.entries))
 	for _, e := range c.entries {

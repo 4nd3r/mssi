@@ -1,5 +1,5 @@
-// MQTT connection state: the atomic state used by the reconnect loop and the
-// WARN log lines for connection problems (connected is logged by mqttLoop).
+// MQTT connection state: the atomic state recorded for tests/inspection and
+// the WARN log lines for connection problems (connected is logged by mqttLoop).
 package main
 
 // MQTT connection states: trying/connected. Logging does not distinguish an

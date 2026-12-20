@@ -56,10 +56,10 @@ func (d dirs) runtimeFile(device string) string {
 }
 
 // stateFile names one state file after md5(device_pubkey + kind + source).
-// Kind is "prompt" or "messages"; source is the channel PSK or contact public
-// key in hex. Hashing keeps a directory listing from revealing who the user
-// talks to, and salting with the device public key keeps the state of
-// different companions apart.
+// Kind is "prompt" or "messages"; source is the channel PSK, contact public
+// key, or device public key (control slot) in hex. Hashing keeps a directory
+// listing from revealing who the user talks to, and salting with the device
+// public key keeps the state of different companions apart.
 func (d dirs) stateFile(deviceKey, kind, source string) string {
 	sum := md5.Sum([]byte(deviceKey + kind + source))
 	return filepath.Join(d.state, hex.EncodeToString(sum[:]))

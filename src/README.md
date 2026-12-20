@@ -349,7 +349,7 @@ The control slot has no key or title: its prompt is just `> ` or `# `, plus
 | right-edge indicator | meaning |
 |---|---|
 | activity keys | unread slots (`2,3`, with control shown as `~`) |
-| channel scope | `#tartu`, or `!#ee` for a `ctrl+s` session override |
+| channel scope | `#tartu`, `!#ee` for a `ctrl+s` session override, or bare `!` when overridden to unscoped |
 | DM out-path | `FLOOD` when unknown/reset, `0HOP` for a known zero-hop path, or hop prefixes (`72BBA4,63AE1C`) |
 
 Once more than half the input budget is used, the remaining-bytes counter appears

@@ -12,8 +12,8 @@ func typeRune(app *App, r rune) {
 	app.handleKey(tcell.NewEventKey(tcell.KeyRune, r, 0))
 }
 
-// TestInputLimit: DM/CLI budget is MAX_TEXT_LEN (160 bytes); a channel body
-// budget is 160 - len(node name) - 2 for the "<name>: " prefix; control none.
+// TestInputLimit: DM/CLI repeat-visible budget is 153 bytes; a channel body
+// budget is 153 - len(node name) for the "<name>: " prefix; control has none.
 func TestInputLimit(t *testing.T) {
 	app := testApp()
 	app.self = "ES5KVLT" // 7 bytes
