@@ -145,8 +145,10 @@ func (a *App) drawBar(row, w int) {
 	if rightW > 0 {
 		limit--
 	}
-	if limit > w || limit < x {
+	showRight := rightW > 0
+	if limit > w || limit <= x {
 		limit = w
+		showRight = false
 	}
 	avail := limit - x
 
@@ -197,7 +199,7 @@ func (a *App) drawBar(row, w int) {
 			drawText(scr, cxAt+1, row, textWidth(counter), counter, toneLight)
 		}
 	}
-	if rightW > 0 {
+	if showRight {
 		// Activity keys are bright, the scope/path after them is dim (or
 		// bright for a scope override).
 		rx := w - rightW

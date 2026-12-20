@@ -249,3 +249,28 @@ func TestWrapDoesNotAddTrailingEmptyRow(t *testing.T) {
 		t.Fatalf("wrapLine = %v, want one row", cs)
 	}
 }
+
+func TestNarrowBarOmitsRightInsteadOfOverwritingInput(t *testing.T) {
+	scr := tcell.NewSimulationScreen("UTF-8")
+	if err := scr.Init(); err != nil {
+		t.Fatal(err)
+	}
+	scr.SetSize(16, 3)
+	app := testApp()
+	app.scr = scr
+	app.self = "ES5KVLT"
+	app.defScope = "#tartu"
+	app.slots[1].target = &target{kind: channelKind, name: "Public"}
+	app.slots[1].activity = true
+	app.cur = 1
+	app.input = []rune("abc")
+	app.curPos = 3
+	app.render()
+	bar := rows(scr)[2]
+	if !strings.HasPrefix(bar, "1 Public> abc") {
+		t.Fatalf("bar = %q, want input visible without right indicator overlap", bar)
+	}
+	if strings.Contains(bar, "#tartu") {
+		t.Fatalf("bar = %q, right indicator must be omitted when it does not fit", bar)
+	}
+}
