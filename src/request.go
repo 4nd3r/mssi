@@ -435,8 +435,7 @@ func (a *App) doBinaryReq(s *slot, label string, reqData []byte, offset uint16, 
 		a.post(func() {
 			a.checkSentFlood(prefix, sr)
 			a.logDebug("mesh", "%s request sent to %s tag=%08x", label, a.contactName(prefix), tag)
-			if data, ok := a.earlyReqs[tag]; ok {
-				delete(a.earlyReqs, tag)
+			if data, ok := a.takeEarlyReq(tag); ok {
 				a.markReplied(l)
 				a.requestResultLines(prefix, a.formatBinaryReply(label, data, offset))
 				return
@@ -506,8 +505,7 @@ func (a *App) doAnonReq(s *slot, label string, reqType byte, l *line) {
 			// sendAnonReq() treats valid 3-byte-width paths (>= 0x80) as
 			// negative, flooding owner/regions/clock even with a known path.
 			a.logDebug("mesh", "%s request sent to %s tag=%08x", label, a.contactName(prefix), tag)
-			if data, ok := a.earlyReqs[tag]; ok {
-				delete(a.earlyReqs, tag)
+			if data, ok := a.takeEarlyReq(tag); ok {
 				a.markReplied(l)
 				a.requestResultLines(prefix, a.formatBinaryReply(label, data, 0))
 				return
@@ -1037,21 +1035,104 @@ func formatPath(pathLen byte, path []byte) string {
 	return strings.Join(hops, ",")
 }
 
+const (
+	maxEarlyReqs = 64
+	reqTagTTL    = 600 // seconds to remember buffered early/consumed tags
+)
+
+// pruneReqTags drops old buffered early replies and consumed-tag tombstones.
+func (a *App) pruneReqTags(now uint32) {
+	for tag, at := range a.earlyReqAt {
+		if now > at+reqTagTTL {
+			delete(a.earlyReqAt, tag)
+			delete(a.earlyReqs, tag)
+		}
+	}
+	for tag, at := range a.consumedReqs {
+		if now > at+reqTagTTL {
+			delete(a.consumedReqs, tag)
+		}
+	}
+	for len(a.consumedReqs) > 256 {
+		oldestTag, oldestAt := uint32(0), uint32(0)
+		first := true
+		for tag, at := range a.consumedReqs {
+			if first || at < oldestAt {
+				oldestTag, oldestAt, first = tag, at, false
+			}
+		}
+		delete(a.consumedReqs, oldestTag)
+	}
+}
+
+// markReqConsumed remembers a matched tag so duplicate replies are ignored.
+func (a *App) markReqConsumed(tag, now uint32) {
+	if a.consumedReqs == nil {
+		a.consumedReqs = make(map[uint32]uint32)
+	}
+	a.consumedReqs[tag] = now
+	a.pruneReqTags(now)
+}
+
+// takeEarlyReq consumes a buffered early reply for tag.
+func (a *App) takeEarlyReq(tag uint32) ([]byte, bool) {
+	data, ok := a.earlyReqs[tag]
+	if !ok {
+		return nil, false
+	}
+	delete(a.earlyReqs, tag)
+	delete(a.earlyReqAt, tag)
+	a.markReqConsumed(tag, uint32(time.Now().Unix()))
+	return data, true
+}
+
 // binaryResponse routes a PUSH_CODE_BINARY_RESPONSE by its tag to the pending
 // request label; a reply arriving before registration is buffered.
 func (a *App) binaryResponse(c companion.PushBinaryResp) {
+	now := uint32(time.Now().Unix())
+	a.pruneReqTags(now)
 	if p, ok := a.pendingReqs[c.Tag]; ok {
 		delete(a.pendingReqs, c.Tag)
+		delete(a.earlyReqs, c.Tag)
+		delete(a.earlyReqAt, c.Tag)
+		a.markReqConsumed(c.Tag, now)
 		a.markReplied(p.line)
 		a.requestResultLines(p.prefix, a.formatBinaryReply(p.label, c.ResponseData, p.offset))
+		return
+	}
+	if _, done := a.consumedReqs[c.Tag]; done {
+		return
+	}
+	if _, exists := a.earlyReqs[c.Tag]; exists {
 		return
 	}
 	if a.earlyReqs == nil {
 		a.earlyReqs = make(map[uint32][]byte)
 	}
-	if len(a.earlyReqs) < 64 {
-		a.earlyReqs[c.Tag] = append([]byte(nil), c.ResponseData...)
+	if a.earlyReqAt == nil {
+		a.earlyReqAt = make(map[uint32]uint32)
 	}
+	for len(a.earlyReqs) >= maxEarlyReqs {
+		oldestTag := uint32(0)
+		oldestAt := uint32(0)
+		first := true
+		for tag, at := range a.earlyReqAt {
+			if first || at < oldestAt {
+				oldestTag, oldestAt, first = tag, at, false
+			}
+		}
+		if first {
+			for tag := range a.earlyReqs {
+				delete(a.earlyReqs, tag)
+				break
+			}
+			break
+		}
+		delete(a.earlyReqs, oldestTag)
+		delete(a.earlyReqAt, oldestTag)
+	}
+	a.earlyReqs[c.Tag] = append([]byte(nil), c.ResponseData...)
+	a.earlyReqAt[c.Tag] = now
 }
 
 // checkSentFlood is the stale-mirror safety net for contact out-paths. If the

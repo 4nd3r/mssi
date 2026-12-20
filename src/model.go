@@ -221,6 +221,8 @@ type App struct {
 	pendingReqs    map[uint32]pendingRequest // binary/anon requests by RESP_SENT tag
 	pendingReqSeq  uint64                    // insertion sequence for pendingReqs eviction
 	earlyReqs      map[uint32][]byte         // binary replies that beat tag registration
+	earlyReqAt     map[uint32]uint32         // local unix time each earlyReqs entry arrived
+	consumedReqs   map[uint32]uint32         // tags already matched, ignore duplicate replies
 	pathApply      map[[6]byte]bool          // bare "path" discovery: apply reply path
 	pendingReplies map[pendingReplyKey]*line // prefix-correlated replies (login/status/telemetry/discovery)
 	chanMeta       map[chanKey]*chanRec

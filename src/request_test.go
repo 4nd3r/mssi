@@ -1358,3 +1358,33 @@ func TestFormatBinaryReplyTruncatedACL(t *testing.T) {
 		t.Fatalf("truncated ACL reply = %q, want raw hex %q", got, want)
 	}
 }
+
+func TestEarlyReqsBoundedAndIgnoresConsumed(t *testing.T) {
+	app := testApp()
+	prefix := [6]byte{9, 9, 9, 9, 9, 9}
+	app.pendingReqs = map[uint32]pendingRequest{1: {prefix: prefix, label: "acl"}}
+	app.binaryResponse(companion.PushBinaryResp{Tag: 1})
+	// A duplicate reply for an already matched tag is not buffered as early.
+	app.binaryResponse(companion.PushBinaryResp{Tag: 1, ResponseData: []byte{1}})
+	if _, ok := app.earlyReqs[1]; ok {
+		t.Fatal("duplicate reply for consumed tag was buffered")
+	}
+
+	for tag := uint32(100); tag < 100+maxEarlyReqs+5; tag++ {
+		app.binaryResponse(companion.PushBinaryResp{Tag: tag, ResponseData: []byte{byte(tag)}})
+	}
+	if len(app.earlyReqs) > maxEarlyReqs {
+		t.Fatalf("earlyReqs = %d, want <= %d", len(app.earlyReqs), maxEarlyReqs)
+	}
+	lastTag := uint32(100 + maxEarlyReqs + 4)
+	if _, ok := app.earlyReqs[lastTag]; !ok {
+		t.Fatalf("new early tag %d was not kept", lastTag)
+	}
+	if _, ok := app.takeEarlyReq(lastTag); !ok {
+		t.Fatalf("takeEarlyReq(%d) failed", lastTag)
+	}
+	app.binaryResponse(companion.PushBinaryResp{Tag: lastTag, ResponseData: []byte{9}})
+	if _, ok := app.earlyReqs[lastTag]; ok {
+		t.Fatal("duplicate reply after takeEarlyReq was buffered")
+	}
+}
