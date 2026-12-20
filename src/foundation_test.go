@@ -336,3 +336,16 @@ func TestLinkTimeoutMarksDead(t *testing.T) {
 		t.Fatal("request after timeout was accepted on desynchronized link")
 	}
 }
+
+func TestLinkRunDoneClosesOnClose(t *testing.T) {
+	host, dev := net.Pipe()
+	defer dev.Close()
+	link := NewLink(host)
+	go link.Run()
+	_ = link.Close()
+	select {
+	case <-link.runDone:
+	case <-time.After(time.Second):
+		t.Fatal("link Run did not exit after Close")
+	}
+}

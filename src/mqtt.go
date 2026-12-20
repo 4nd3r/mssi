@@ -61,6 +61,18 @@ func mqttBackoff(attempt int) time.Duration {
 	return 5 * time.Minute
 }
 
+// waitMQTTToken waits for a paho token but returns early when stop closes.
+func waitMQTTToken(stop <-chan struct{}, tok mqtt.Token, timeout time.Duration) (ok, stopped bool) {
+	done := make(chan bool, 1)
+	go func() { done <- tok.WaitTimeout(timeout) }()
+	select {
+	case ok := <-done:
+		return ok, false
+	case <-stop:
+		return false, true
+	}
+}
+
 // mqttLoop keeps one broker connection alive, reconnecting with backoff. All
 // status changes are logged to the control slot by setMQTTState.
 func (a *App) mqttLoop(addr string) {
@@ -89,7 +101,12 @@ func (a *App) mqttLoop(addr string) {
 		client := mqtt.NewClient(opts)
 
 		tok := client.Connect()
-		if !tok.WaitTimeout(15*time.Second) || tok.Error() != nil {
+		connected, stopped := waitMQTTToken(a.stop, tok, 15*time.Second)
+		if stopped {
+			client.Disconnect(250)
+			return
+		}
+		if !connected || tok.Error() != nil {
 			client.Disconnect(250)
 			attempt++
 			if !loggedFailure {
@@ -107,7 +124,11 @@ func (a *App) mqttLoop(addr string) {
 		sub := client.Subscribe("meshcore/+/+/packets", 1, func(_ mqtt.Client, m mqtt.Message) {
 			a.mqttPacket(m.Topic(), m.Payload())
 		})
-		subOK := sub.WaitTimeout(15 * time.Second)
+		subOK, stopped := waitMQTTToken(a.stop, sub, 15*time.Second)
+		if stopped {
+			client.Disconnect(250)
+			return
+		}
 		if subErr := sub.Error(); !subOK || subErr != nil {
 			reason := "timeout"
 			if subErr != nil {

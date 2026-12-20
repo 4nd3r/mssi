@@ -58,8 +58,10 @@ type Link struct {
 	Events chan companion.Response
 	Done   chan struct{}
 
-	closeOnce sync.Once
-	doneOnce  sync.Once
+	closeOnce  sync.Once
+	doneOnce   sync.Once
+	runDone    chan struct{}
+	runDoneOnce sync.Once
 }
 
 // SetRxHook registers a listener for every incoming companion frame data
@@ -73,10 +75,11 @@ func (l *Link) SetRxHook(fn func([]byte)) {
 
 func NewLink(rw io.ReadWriteCloser) *Link {
 	return &Link{
-		rw:     rw,
-		parser: companion.NewFrameParser(),
-		Events: make(chan companion.Response, 1024),
-		Done:   make(chan struct{}),
+		rw:      rw,
+		parser:  companion.NewFrameParser(),
+		Events:  make(chan companion.Response, 1024),
+		Done:    make(chan struct{}),
+		runDone: make(chan struct{}),
 	}
 }
 
@@ -100,6 +103,7 @@ func (l *Link) fail(err error) {
 
 // Run reads until the transport dies or the link is closed.
 func (l *Link) Run() {
+	defer l.runDoneOnce.Do(func() { close(l.runDone) })
 	buf := make([]byte, 4096)
 	for {
 		n, err := l.rw.Read(buf)

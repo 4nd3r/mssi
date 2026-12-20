@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 )
@@ -108,8 +109,18 @@ func main() {
 
 	err = app.Run()
 	app.Stop()
-	scr.Fini()
 	link.Close()
+	if app.mqttDone != nil {
+		select {
+		case <-app.mqttDone:
+		case <-time.After(2 * time.Second):
+		}
+	}
+	select {
+	case <-link.runDone:
+	case <-time.After(time.Second):
+	}
+	scr.Fini()
 	if app.sigterm {
 		logStderr(levelInfo, "mssi", "stopped by sigterm")
 	}
