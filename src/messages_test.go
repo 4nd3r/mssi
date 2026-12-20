@@ -71,6 +71,17 @@ func TestMessagesRoundTrip(t *testing.T) {
 	}
 }
 
+// A JSON null entry in persisted history is skipped instead of becoming a nil
+// message that panics when rendered.
+func TestReadMessagesSkipsNullEntries(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "messages")
+	writeFile(t, path, `[null,{"message":"hi","sender":"bob","timestamp":100},null]`)
+	msgs := readMessages(path)
+	if len(msgs) != 1 || msgs[0] == nil || msgs[0].Message != "hi" {
+		t.Fatalf("messages = %+v, want only the non-null entry", msgs)
+	}
+}
+
 // TestMessageConfirmFieldPersists: plain DM chat own lines store the evidence
 // fields that can confirm them so they stay dim after reload; request echoes
 // without a confirmation path omit the list.

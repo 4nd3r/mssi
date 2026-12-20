@@ -130,7 +130,13 @@ func readMessages(path string) []*message {
 	if json.Unmarshal(b, &out) != nil {
 		return nil
 	}
-	return out
+	kept := out[:0]
+	for _, m := range out {
+		if m != nil {
+			kept = append(kept, m)
+		}
+	}
+	return kept
 }
 
 // writeMessages replaces a source's message history atomically.
