@@ -253,7 +253,7 @@ func NewApp(scr tcell.Screen, link *Link, d dirs, cfg *scopeConfig) *App {
 		a.slots[i] = newSlot()
 	}
 	a.slots[0].target = &target{kind: statusKind}
-	if link != nil {
+	if link != nil && a.debugEnabled("link") {
 		link.SetRxHook(a.traceCompanionFrame)
 	}
 	return a

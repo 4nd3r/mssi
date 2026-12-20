@@ -289,3 +289,14 @@ func TestControlTranscriptCapped(t *testing.T) {
 		t.Fatalf("kept range = %q..%q", lines[0].text, lines[len(lines)-1].text)
 	}
 }
+
+func TestRxHookNotInstalledWithoutLinkDebug(t *testing.T) {
+	link := NewLink(failingTransport{})
+	_ = NewApp(nil, link, dirs{}, newScopeConfig())
+	link.mu.Lock()
+	hook := link.onRx
+	link.mu.Unlock()
+	if hook != nil {
+		t.Fatal("RX hook installed with link debug disabled")
+	}
+}
