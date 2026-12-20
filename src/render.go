@@ -555,7 +555,7 @@ func drawRow(scr tcell.Screen, y, w int, r row) {
 
 // wrapText breaks text into lines of at most width display columns,
 // preferring to break at a space. Wide graphemes (emoji, CJK) count as two
-// columns, so the cut can land between two runes of one grapheme.
+// columns and are never split across rows.
 func wrapText(text string, width int) []string {
 	wrapped := wrapClusters(textClusters(text), width)
 	out := make([]string, len(wrapped))
