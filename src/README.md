@@ -466,8 +466,7 @@ incoming companion frame is logged as
 `rx 0xNN response|push <name> len=N payload=HEX`. Logs are never written to
 stderr while the UI owns the screen.
 
-Available debug modules: `link`, `mesh`, `rx`, `ack`, `scope`, `mqtt`, `send`,
-`state`, `cli`, `ui`.
+Available debug modules: `link`, `mesh`, `rx`, `ack`, `scope`, `mqtt`, `send`.
 
 ## Testing
 
