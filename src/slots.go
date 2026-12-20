@@ -116,8 +116,8 @@ func (a *App) defaultModeForTarget(t *target) int {
 }
 
 // toggleMode cycles the mode: chat > request > CLI > chat on data slots that
-// have chat; repeaters/sensors (no chat) cycle CLI > request > CLI. The control
-// slot cycles app commands (">") and the companion's own CLI ("#") only.
+// have chat; repeaters/sensors (no chat) switch between request and CLI. The
+// control slot cycles app commands (">") and the companion's own CLI ("#") only.
 func (a *App) toggleMode() {
 	s := a.slots[a.cur]
 	t := s.target
