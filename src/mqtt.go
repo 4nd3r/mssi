@@ -85,6 +85,7 @@ func (a *App) mqttLoop(addr string) {
 
 		tok := client.Connect()
 		if !tok.WaitTimeout(15*time.Second) || tok.Error() != nil {
+			client.Disconnect(250)
 			attempt++
 			if !loggedFailure {
 				a.setMQTTState(mqttConnecting, "connection failed, retrying")
