@@ -318,6 +318,18 @@ func TestPromptHistoryLoadTrims(t *testing.T) {
 	}
 }
 
+func TestNoteStateErrReportsAgainAfterRecovery(t *testing.T) {
+	app := testApp()
+	err := fmt.Errorf("disk full")
+	app.noteStateErr(err)
+	app.noteStateErr(nil)
+	app.noteStateErr(err)
+	got := strings.Join(app.slots[0].texts(), "\n")
+	if n := strings.Count(got, "disk full"); n != 2 {
+		t.Fatalf("error reported %d times, want once before and once after recovery: %q", n, got)
+	}
+}
+
 // histFile seeds a slot with in-memory history.
 func (s *slot) histFile(t *testing.T, entries ...string) {
 	t.Helper()

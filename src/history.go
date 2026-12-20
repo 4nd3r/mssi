@@ -53,6 +53,7 @@ func (a *App) recordHistory(s *slot, text string) {
 // distinct message, so a broken state directory is not silent.
 func (a *App) noteStateErr(err error) {
 	if err == nil {
+		a.lastStateErr = ""
 		return
 	}
 	msg := err.Error()
