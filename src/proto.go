@@ -359,7 +359,14 @@ func (a *App) send(i int, text string) {
 		return
 	}
 
+	prevSend := a.sendPrev
+	turn := make(chan struct{})
+	a.sendPrev = turn
 	go func() {
+		defer close(turn)
+		if prevSend != nil {
+			<-prevSend
+		}
 		// One send at a time: a channel send may temporarily change the
 		// device's flood scope, which must not interleave with another send.
 		a.sendMu.Lock()

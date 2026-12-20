@@ -853,3 +853,17 @@ func TestDupTimestampsCapped(t *testing.T) {
 		t.Fatalf("after cap dup = %v meta = %q, want unchanged", l.msg.Dup, l.meta())
 	}
 }
+
+func TestRapidSendsPreserveOrder(t *testing.T) {
+	app, cmds := scopeTestApp(t)
+	app.defScope = ""
+	app.defKey = nil
+	app.slots[1].target = &target{kind: channelKind, name: "Public", chIdx: 0}
+	app.cur = 1
+	app.send(1, "first")
+	app.send(1, "second")
+	got := waitCommands(t, cmds, 2)
+	if !strings.Contains(string(got[0]), "first") || !strings.Contains(string(got[1]), "second") {
+		t.Fatalf("commands out of order: %x %x", got[0], got[1])
+	}
+}
