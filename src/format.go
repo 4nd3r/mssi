@@ -125,13 +125,6 @@ func splitNick(text string) (nick, body string, ok bool) {
 	return nick, strings.TrimSpace(text[i+1:]), true
 }
 
-func spaces(n int) string {
-	if n <= 0 {
-		return ""
-	}
-	return strings.Repeat(" ", n)
-}
-
 func fmtTime(t time.Time) string { return t.Format("15:04:05") }
 
 // fmtUnix renders an epoch-seconds timestamp in local time; zero means never.
