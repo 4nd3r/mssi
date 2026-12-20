@@ -97,6 +97,9 @@ func (l *Link) Run() {
 }
 
 func (l *Link) dispatch(f companion.Frame) {
+	if len(f.Data) > companion.MaxFrameSize {
+		return
+	}
 	l.mu.Lock()
 	w := l.waiter
 	hook := l.onRx

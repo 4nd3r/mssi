@@ -127,6 +127,21 @@ func TestIncomingIgnoresMalformedFrames(t *testing.T) {
 	}
 }
 
+// TestOversizedFrameIgnored: an incoming frame larger than the firmware frame
+// limit is neither passed to the RX hook nor queued as an event.
+func TestOversizedFrameIgnored(t *testing.T) {
+	link := NewLink(failingTransport{})
+	hookCalled := false
+	link.SetRxHook(func([]byte) { hookCalled = true })
+	link.dispatch(companion.Frame{Data: make([]byte, companion.MaxFrameSize+1)})
+	if hookCalled {
+		t.Fatal("oversized frame reached RX hook")
+	}
+	if len(link.Events) != 0 {
+		t.Fatalf("oversized frame queued %d events", len(link.Events))
+	}
+}
+
 // TestUpdateQueuePreservesOrder: posted closures run oldest first even past the
 // point where a small buffered channel would have needed a reordering fallback.
 func TestUpdateQueuePreservesOrder(t *testing.T) {
