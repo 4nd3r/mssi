@@ -71,16 +71,27 @@ func (a *App) markAck(l *line, code uint32) {
 		return
 	}
 	changed := false
-	if a.earlyAck[code] && !l.msg.Ack {
-		l.msg.Ack = true
+	if a.earlyAck[code] {
 		delete(a.earlyAck, code)
-		changed = true
+		if !l.msg.Ack {
+			l.msg.Ack = true
+			changed = true
+		}
+	}
+	if l.msg.Ack {
+		if changed {
+			a.saveSourceMessages(l.owner)
+		}
+		return
 	}
 	if a.pendingAck == nil {
 		a.pendingAck = make(map[uint32]*line)
 	}
-	if len(a.pendingAck) > 256 {
-		a.pendingAck = make(map[uint32]*line)
+	if _, exists := a.pendingAck[code]; !exists && len(a.pendingAck) >= 256 {
+		for k := range a.pendingAck {
+			delete(a.pendingAck, k)
+			break
+		}
 	}
 	a.pendingAck[code] = l
 	if changed {
@@ -95,6 +106,7 @@ func (a *App) ackConfirmed(code uint32) { a.ackSeen(code) }
 // early when its line has not been created yet.
 func (a *App) ackSeen(code uint32) {
 	if l, ok := a.pendingAck[code]; ok {
+		delete(a.pendingAck, code)
 		a.logDebug("ack", "ack=%08x result=matched", code)
 		if l.msg != nil && !l.msg.Ack {
 			l.msg.Ack = true

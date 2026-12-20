@@ -234,6 +234,13 @@ func TestDMAck(t *testing.T) {
 	if !l.msg.Ack || l.meta() != "A" {
 		t.Fatalf("ack = %v meta = %q", l.msg.Ack, l.meta())
 	}
+	if _, ok := app.pendingAck[42]; ok {
+		t.Fatal("matched ACK stayed in pendingAck")
+	}
+	app.markAck(l, 42)
+	if _, ok := app.pendingAck[42]; ok {
+		t.Fatal("already-acked line was re-added to pendingAck")
+	}
 }
 
 func TestDMAckBeforeEchoLine(t *testing.T) {
