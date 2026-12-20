@@ -300,9 +300,18 @@ func (q *updateQueue) take() []func() {
 // post hands f to the UI goroutine.
 func (a *App) post(f func()) { a.updates.post(f) }
 
+// maxControlLines caps the in-memory control-slot transcript.
+const maxControlLines = 2000
+
 // control prints a line of command output in the control slot.
 func (a *App) control(text string) *line {
-	l := a.appendLineTo(a.slots[0].source, text)
+	src := a.slots[0].source
+	l := a.appendLineTo(src, text)
+	if len(src.lines) > maxControlLines {
+		kept := make([]*line, maxControlLines)
+		copy(kept, src.lines[len(src.lines)-maxControlLines:])
+		src.lines = kept
+	}
 	a.markControl()
 	a.dirty = true
 	return l

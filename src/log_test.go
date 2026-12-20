@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net"
 	"strings"
 	"testing"
@@ -272,5 +273,19 @@ func TestDebugSendChannel(t *testing.T) {
 		!strings.Contains(logged, `scope="#tartu"`) ||
 		!strings.Contains(logged, `text="ping"`) {
 		t.Fatalf("send debug log missing channel in:\n%s", logged)
+	}
+}
+
+func TestControlTranscriptCapped(t *testing.T) {
+	app := testApp()
+	for i := 0; i < maxControlLines+50; i++ {
+		app.control(fmt.Sprintf("line %d", i))
+	}
+	lines := app.slots[0].lines
+	if len(lines) != maxControlLines {
+		t.Fatalf("control lines = %d, want %d", len(lines), maxControlLines)
+	}
+	if lines[0].text != "line 50" || lines[len(lines)-1].text != fmt.Sprintf("line %d", maxControlLines+49) {
+		t.Fatalf("kept range = %q..%q", lines[0].text, lines[len(lines)-1].text)
 	}
 }

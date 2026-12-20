@@ -313,7 +313,7 @@ stable sorted key order. Optional fields are omitted when zero/false/nil.
 | message history | 1000 messages per channel/contact conversation, stored as JSON and restored when first loaded or opened |
 | transcript persistence | every data-slot line: chat, CLI, request inputs (`!login`, `!status`, ...), request replies and local send errors |
 | request arguments | persisted as typed, so login passwords appear in message and prompt history |
-| control slot | logs and notices are not persisted |
+| control slot | logs and notices are not persisted; the in-memory transcript keeps the newest 2000 lines |
 | deleting state | deleting the state directory starts fresh |
 
 ## Slots and prompt
