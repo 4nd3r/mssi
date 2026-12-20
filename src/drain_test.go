@@ -122,3 +122,42 @@ func TestRuntimeDrainNotCached(t *testing.T) {
 		t.Fatalf("runtime drain meta = %q cache=%v, want no Q", l.meta(), l.msg.Queue)
 	}
 }
+
+func TestStartupDrainErrorWarns(t *testing.T) {
+	host, dev := net.Pipe()
+	defer host.Close()
+	defer dev.Close()
+	link := NewLink(host)
+	go link.Run()
+	go func() {
+		parser := companion.NewFrameParser()
+		buf := make([]byte, 512)
+		for {
+			n, err := dev.Read(buf)
+			if err != nil {
+				return
+			}
+			for _, f := range parser.Feed(buf[:n]) {
+				if len(f.Data) > 0 && f.Data[0] == companion.CmdSyncNextMessage {
+					dev.Write(mustFrame(companion.FrameTypeIncoming, []byte{companion.RespErr, 1}))
+				}
+			}
+		}
+	}()
+	app := testApp()
+	app.link = link
+	app.drainSync()
+	ctl := strings.Join(app.slots[0].texts(), "|")
+	if !strings.Contains(ctl, "WARN mesh drain failed after 0 cached messages") {
+		t.Fatalf("control = %q, want drain failure warning", ctl)
+	}
+}
+
+func TestMsgWaitingDuringDrainRequestsRerun(t *testing.T) {
+	app := testApp()
+	app.draining = true
+	app.handlePush(companion.Response{Code: companion.PushMsgWaiting})
+	if !app.drainAgain {
+		t.Fatal("MSG_WAITING during drain did not set drainAgain")
+	}
+}

@@ -587,6 +587,8 @@ func (a *App) handlePush(r companion.Response) {
 		if !a.draining {
 			a.draining = true
 			go a.drainAsync()
+		} else {
+			a.drainAgain = true
 		}
 	case companion.PushSendConfirmed:
 		if c, ok := r.Data.(companion.PushSendConfirmedResponse); ok {
@@ -703,8 +705,9 @@ func (a *App) setContactPath(c contact) {
 	}
 }
 
-// nextMessage asks the device for the next queued message.
-func (a *App) nextMessage() (companion.Response, bool) {
+// nextMessage asks the device for the next queued message. It reports an error
+// separately from a clean end-of-queue.
+func (a *App) nextMessage() (companion.Response, bool, error) {
 	res, err := a.link.Request([]byte{companion.CmdSyncNextMessage}, 10*time.Second,
 		companion.RespChannelMsgRecv,
 		companion.RespChannelMsgRecvV3,
@@ -712,10 +715,13 @@ func (a *App) nextMessage() (companion.Response, bool) {
 		companion.RespContactMsgRecvV3,
 		companion.RespNoMoreMessages,
 		companion.RespErr)
-	if err != nil || res.Resp.Code == companion.RespNoMoreMessages {
-		return companion.Response{}, false
+	if err != nil {
+		return companion.Response{}, false, err
 	}
-	return res.Resp, true
+	if res.Resp.Code == companion.RespNoMoreMessages {
+		return companion.Response{}, false, nil
+	}
+	return res.Resp, true, nil
 }
 
 // drainSync consumes cached messages on the calling goroutine; used during
@@ -723,7 +729,11 @@ func (a *App) nextMessage() (companion.Response, bool) {
 func (a *App) drainSync() {
 	n := 0
 	for {
-		r, ok := a.nextMessage()
+		r, ok, err := a.nextMessage()
+		if err != nil {
+			a.logWarn("mesh", "drain failed after %d cached messages: %v", n, err)
+			return
+		}
 		if !ok {
 			switch n {
 			case 0:
@@ -741,15 +751,27 @@ func (a *App) drainSync() {
 }
 
 // drainAsync consumes messages while the UI is running. Only one drain runs at
-// a time; the completion closure (posted to the UI) clears the flag.
+// a time; the completion closure (posted to the UI) clears the flag or starts
+// another drain if a MSG_WAITING push arrived meanwhile.
 func (a *App) drainAsync() {
 	n := 0
 	defer a.post(func() {
+		if a.drainAgain {
+			a.drainAgain = false
+			go a.drainAsync()
+			return
+		}
 		a.draining = false
 		a.logDebug("mesh", "drain state=done count=%d", n)
 	})
 	for {
-		r, ok := a.nextMessage()
+		r, ok, err := a.nextMessage()
+		if err != nil {
+			a.post(func() {
+				a.logWarn("mesh", "drain failed after %d messages: %v", n, err)
+			})
+			return
+		}
 		if !ok {
 			return
 		}

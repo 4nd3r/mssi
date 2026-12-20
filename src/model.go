@@ -207,7 +207,8 @@ type App struct {
 	debug     bool            // show DEBUG log lines (config "debug")
 	debugMods map[string]bool // if debug is false, show only these debug modules
 	// draining is true while a message-drain goroutine is running (UI-owned).
-	draining bool
+	draining  bool
+	drainAgain bool // a MSG_WAITING push arrived while draining
 
 	lastStateErr string // last persistence error shown, to avoid repeating it
 

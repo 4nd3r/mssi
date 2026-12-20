@@ -113,7 +113,8 @@ func TestCloseSlotRetainsSourceState(t *testing.T) {
 	}
 }
 
-// TestSingleDrain: a burst of MSG_WAITING pushes must result in one drain run.
+// TestSingleDrain: a burst of MSG_WAITING pushes coalesces into one rerun of
+// the active drain.
 func TestSingleDrain(t *testing.T) {
 	app, cmds := scopeTestApp(t)
 	for i := 0; i < 5; i++ {
@@ -137,8 +138,8 @@ func TestSingleDrain(t *testing.T) {
 			n++
 		}
 	}
-	if n != 1 {
-		t.Fatalf("sync commands = %d, want 1", n)
+	if n != 2 {
+		t.Fatalf("sync commands = %d, want 2 (initial drain + coalesced rerun)", n)
 	}
 }
 
