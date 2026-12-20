@@ -555,11 +555,37 @@ func parsePathSpec(spec string) (byte, []byte, error) {
 	return meshcore.MakePathLen(byte(hopSize), byte(len(parts))), path, nil
 }
 
+// normalizeContactPath validates a contact path length and its hop bytes for
+// the companion update command.
+func normalizeContactPath(pathLen byte, path []byte) (byte, []byte, error) {
+	if pathLen == outPathUnknown {
+		if len(path) != 0 {
+			return 0, nil, fmt.Errorf("path length unknown with %d path bytes", len(path))
+		}
+		return outPathUnknown, nil, nil
+	}
+	if !meshcore.IsValidPathLen(pathLen) {
+		return 0, nil, fmt.Errorf("invalid path length 0x%02x", pathLen)
+	}
+	size, count := meshcore.PathLenFields(pathLen)
+	if count == 0 {
+		return 0, nil, nil
+	}
+	need := int(size) * int(count)
+	if len(path) < need {
+		return 0, nil, fmt.Errorf("path has %d bytes, need %d", len(path), need)
+	}
+	return pathLen, append([]byte(nil), path[:need]...), nil
+}
+
 // writeContactPath writes a contact's stored out-path on the companion
 // (CMD_ADD_UPDATE_CONTACT), re-reading the full contact first so its other
 // fields are preserved.
 func (a *App) writeContactPath(c contact, pathLen byte, path []byte) error {
-	pathLen = canonicalPathLen(pathLen)
+	pathLen, path, err := normalizeContactPath(pathLen, path)
+	if err != nil {
+		return err
+	}
 	res, err := a.rfRequest(
 		companion.GetContactByKeyCommand{PublicKey: c.Pub}.ToBytes(),
 		5*time.Second, companion.RespContact, companion.RespErr)

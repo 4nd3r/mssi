@@ -19,8 +19,12 @@ func contactFromResponse(c companion.ContactResponse) contact {
 	pathLen := canonicalPathLen(c.OutPathLen)
 	var path []byte
 	if pathLen != outPathUnknown && pathLen != 0 {
-		if size, count := meshcore.PathLenFields(pathLen); int(size)*int(count) <= len(c.OutPath) {
-			path = append([]byte(nil), c.OutPath[:int(size)*int(count)]...)
+		size, count := meshcore.PathLenFields(pathLen)
+		need := int(size) * int(count)
+		if need <= len(c.OutPath) {
+			path = append([]byte(nil), c.OutPath[:need]...)
+		} else {
+			pathLen = outPathUnknown
 		}
 	}
 	return contact{
@@ -42,6 +46,12 @@ const outPathUnknown = 0xFF
 // sendAnonReq() tested < 0, so a valid 0x80 (3-byte hash width, 0 hops) was
 // treated as negative and flooded anon requests.
 func canonicalPathLen(pathLen byte) byte {
+	if pathLen == outPathUnknown {
+		return pathLen
+	}
+	if !meshcore.IsValidPathLen(pathLen) {
+		return outPathUnknown
+	}
 	size, count := meshcore.PathLenFields(pathLen)
 	if size >= 1 && size <= 3 && count == 0 {
 		return 0
@@ -93,15 +103,19 @@ func (c contact) pathString() string {
 		return "FLOOD"
 	}
 	size, count := meshcore.PathLenFields(c.OutPathLen)
-	if size < 1 || size > 3 {
+	if size < 1 || size > 3 || !meshcore.IsValidPathLen(c.OutPathLen) {
 		return "FLOOD"
 	}
 	if count == 0 {
 		return "0HOP"
 	}
+	if int(size)*int(count) > len(c.OutPath) {
+		return "FLOOD"
+	}
 	var parts []string
-	for i := 0; i+int(size) <= len(c.OutPath); i += int(size) {
-		parts = append(parts, strings.ToUpper(hex.EncodeToString(c.OutPath[i:i+int(size)])))
+	for i := 0; i < int(count); i++ {
+		off := i * int(size)
+		parts = append(parts, strings.ToUpper(hex.EncodeToString(c.OutPath[off:off+int(size)])))
 	}
 	return strings.Join(parts, ",")
 }

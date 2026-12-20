@@ -211,3 +211,31 @@ func TestPathUpdatedPushUnknownContact(t *testing.T) {
 		}
 	}
 }
+
+func TestInvalidPathLengthsNormalized(t *testing.T) {
+	var raw [64]byte
+	c := contactFromResponse(companion.ContactResponse{
+		PublicKey: pub(2), AdvertName: "rep", OutPathLen: meshcore.MakePathLen(3, 30), OutPath: raw,
+	})
+	if c.OutPathKnown || c.pathString() != "FLOOD" {
+		t.Fatalf("oversized path accepted: %+v path=%q", c, c.pathString())
+	}
+	var four [64]byte
+	c = contactFromResponse(companion.ContactResponse{
+		PublicKey: pub(2), AdvertName: "rep", OutPathLen: meshcore.MakePathLen(4, 1),
+		OutPath: four,
+	})
+	if c.OutPathKnown || c.pathString() != "FLOOD" {
+		t.Fatalf("4-byte hash path accepted: %+v path=%q", c, c.pathString())
+	}
+	short := contact{OutPathKnown: true, OutPathLen: meshcore.MakePathLen(2, 2), OutPath: []byte{1, 2}}
+	if got := short.pathString(); got != "FLOOD" {
+		t.Fatalf("short stored path = %q, want FLOOD", got)
+	}
+	if _, _, err := normalizeContactPath(meshcore.MakePathLen(4, 1), make([]byte, 4)); err == nil {
+		t.Fatal("4-byte hash width accepted by normalizeContactPath")
+	}
+	if _, _, err := normalizeContactPath(meshcore.MakePathLen(2, 2), []byte{1, 2}); err == nil {
+		t.Fatal("short path accepted by normalizeContactPath")
+	}
+}
