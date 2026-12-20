@@ -431,6 +431,10 @@ func (a *App) send(i int, text string) {
 				if merged {
 					a.addLineObs(l, a.observerCount(key))
 				}
+				if rec := a.chanMeta[key]; rec != nil {
+					rec.skipMeta = true
+					a.attachChanLine(rec, l, true)
+				}
 			case dmKind:
 				if hasAckTag {
 					a.markAck(l, ackTag)

@@ -174,3 +174,34 @@ func TestResendMergesConsecutiveOwnMessage(t *testing.T) {
 		})
 	}
 }
+
+// TestOwnEchoIncludesPreEchoRXCopy: an RX-log copy arriving before the posted
+// echo closure still counts toward the line's repeats.
+func TestOwnEchoIncludesPreEchoRXCopy(t *testing.T) {
+	app, psk, entry, _ := channelApp(t)
+	link, cmds := fakeCompanion(t)
+	app.link = link
+	app.cur = 1
+
+	app.send(1, "hello")
+	got := waitCommands(t, cmds, 1)
+	ts := binary.LittleEndian.Uint32(got[0][3:7])
+	// The echo closure is queued but not yet applied; an RX copy arrives first.
+	feedLog(t, app, scopedPacket(t, psk, entry.Hash, ts, "me", "hello", 1, nil))
+	drainPost(t, app)
+
+	if len(app.slots[1].lines) != 1 {
+		t.Fatalf("lines = %d, want one echo line", len(app.slots[1].lines))
+	}
+	l := app.slots[1].lines[0]
+	if l.msg.Reps != 1 {
+		t.Fatalf("reps = %d, want 1 from the pre-echo RX copy", l.msg.Reps)
+	}
+	if l.unconfirmed() {
+		t.Fatal("pre-echo RX copy must confirm the own send")
+	}
+	feedLog(t, app, scopedPacket(t, psk, entry.Hash, ts, "me", "hello", 2, nil))
+	if l.msg.Reps != 2 {
+		t.Fatalf("reps = %d, want 2 after another copy", l.msg.Reps)
+	}
+}
