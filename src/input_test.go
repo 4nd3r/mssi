@@ -131,6 +131,33 @@ func TestInputCounter(t *testing.T) {
 	}
 }
 
+// TestInputCounterScrolledMidCursor: a horizontally scrolled input with the
+// counter visible keeps the cursor character and the full counter on screen.
+func TestInputCounterScrolledMidCursor(t *testing.T) {
+	scr := tcell.NewSimulationScreen("UTF-8")
+	if err := scr.Init(); err != nil {
+		t.Fatal(err)
+	}
+	scr.SetSize(20, 3)
+	app := testApp()
+	app.scr = scr
+	app.self = "ES5KVLT"
+	app.slots[1].target = &target{kind: channelKind, name: "mesh"}
+	app.cur = 1
+	app.input = []rune(strings.Repeat("a", 100))
+	app.curPos = 60
+	app.render()
+
+	bar := rows(scr)[2]
+	want := "1 mesh> " + strings.Repeat("a", 10) + "46"
+	if bar != want {
+		t.Fatalf("scrolled bar = %q, want %q", bar, want)
+	}
+	if x, y, _ := scr.GetCursor(); y != 2 || x != 17 {
+		t.Fatalf("cursor at %d,%d, want 17,2", x, y)
+	}
+}
+
 // TestInputLimiter: typing is refused once the byte budget would be exceeded,
 // including multi-byte runes; the control slot has no limit.
 func TestInputLimiter(t *testing.T) {

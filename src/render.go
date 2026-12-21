@@ -172,7 +172,11 @@ func (a *App) drawBar(row, w int) {
 				showCounter = true
 			}
 		}
-		for start < a.curPos && cols[a.curPos]-cols[start] > textAvail {
+		cursorEnd := a.curPos
+		if showCounter && cursorEnd < len(a.input) {
+			cursorEnd++ // keep the cursor character visible before the counter
+		}
+		for start < a.curPos && cols[cursorEnd]-cols[start] > textAvail {
 			start++
 		}
 		end = start
