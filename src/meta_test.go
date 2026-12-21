@@ -20,8 +20,8 @@ func TestLineMeta(t *testing.T) {
 		{line{msg: &message{Reps: 3}}, "3r"},
 		{line{msg: &message{Ack: true}}, "A"},
 		{line{msg: &message{Queue: true}}, "Q"},
-		{line{msg: &message{Queue: true, Ack: true, Scope: "#ee"}}, "A #ee Q"},
-		{line{msg: &message{Ack: true, Reps: 2}}, "A 2r"},
+		{line{msg: &message{Queue: true, Ack: true, Scope: "#ee"}}, "#ee A Q"},
+		{line{msg: &message{Ack: true, Reps: 2}}, "2r A"},
 		{line{msg: &message{Scope: "tartu", Reps: 3}}, "3r tartu"},
 		{line{msg: &message{Obs: 2, Reps: 3}}, "2o 3r"},
 		{line{msg: &message{Scope: "#tartu", Obs: 2}}, "2o #tartu"},
@@ -30,11 +30,11 @@ func TestLineMeta(t *testing.T) {
 		{line{msg: &message{Own: true, Scope: "#tartu", Queue: true}}, ""},
 		{line{msg: &message{Own: true, Scope: "#tartu", Reps: 3}}, "3r #tartu"},
 		{line{msg: &message{Own: true, Scope: "#tartu", Obs: 2}}, "2o #tartu"},
-		{line{msg: &message{Own: true, Scope: "#tartu", Ack: true}}, "A #tartu"},
+		{line{msg: &message{Own: true, Scope: "#tartu", Ack: true}}, "#tartu A"},
 		// Duplicates render leftmost and also reveal meta on own sends.
 		{line{msg: &message{Dup: []uint32{2}}}, "2x"},
 		{line{msg: &message{Own: true, Dup: []uint32{2}}}, "2x"},
-		{line{msg: &message{Dup: []uint32{2}, Ack: true, Reps: 3, Obs: 4, Scope: "#tartu", Queue: true}}, "2x A 4o 3r #tartu Q"},
+		{line{msg: &message{Dup: []uint32{2}, Ack: true, Reps: 3, Obs: 4, Scope: "#tartu", Queue: true}}, "2x 4o 3r #tartu A Q"},
 	}
 	for _, c := range cases {
 		if got := c.l.meta(); got != c.want {

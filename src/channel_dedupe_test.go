@@ -182,7 +182,7 @@ func TestConsecutiveDedupeIgnoresDuplicateMeta(t *testing.T) {
 	if m.Obs != 1 || m.Reps != 2 || m.Scope != "#tartu" {
 		t.Fatalf("meta = %+v, want first line's 1o 2r #tartu unchanged", m)
 	}
-	if got := l.meta(); got != "2x A 1o 2r #tartu Q" {
+	if got := l.meta(); got != "2x 1o 2r #tartu A Q" {
 		t.Fatalf("meta = %q", got)
 	}
 	if l.text != chatLine(100, "me", "hi") {

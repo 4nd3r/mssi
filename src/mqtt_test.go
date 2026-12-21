@@ -387,7 +387,7 @@ func TestObserversPersist(t *testing.T) {
 
 func TestMetaOrder(t *testing.T) {
 	l := &line{msg: &message{Scope: "#tartu", Reps: 3, Ack: true, Obs: 4}}
-	if got := l.meta(); got != "A 4o 3r #tartu" {
+	if got := l.meta(); got != "4o 3r #tartu A" {
 		t.Fatalf("meta = %q", got)
 	}
 }

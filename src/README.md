@@ -398,8 +398,8 @@ if another message arrived in between, the resend stays a separate line.
 
 ## Message meta
 
-Right-aligned on the first wrapped row. Order `<n>x`, `A`, `<n>o`, `<n>r`,
-`<scope>`, `Q`.
+Right-aligned on the first wrapped row. Order `<n>x`, `<n>o`, `<n>r`,
+`<scope>`, `A`, `Q`.
 
 | field | meaning | source |
 |---|---|---|

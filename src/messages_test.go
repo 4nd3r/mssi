@@ -170,7 +170,7 @@ func TestMessageMetaUpdatesPersist(t *testing.T) {
 	app.applyChanRec(rec)
 
 	got := reloadState(t, app, src)
-	if m := got.slots[1].lines[0].meta(); m != "A tartu" {
+	if m := got.slots[1].lines[0].meta(); m != "tartu A" {
 		t.Fatalf("restored meta = %q", m)
 	}
 }
