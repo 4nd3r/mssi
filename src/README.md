@@ -410,6 +410,9 @@ Right-aligned on the first wrapped row. Order `<n>x`, `A`, `<n>o`, `<n>r`,
 | `<scope>` | region label (`#tartu`, hex transport code) or nothing when unscoped | packet transport code, recomputed per known region |
 | `Q` | already in the companion's offline queue when `mssi` connected (startup drain). Messages drained later are live. Rightmost because queued messages usually have no scope | startup `CMD_SYNC_NEXT_MESSAGE` drain |
 
+Observer tracking keeps at most 256 distinct observers per packet key; sets
+idle for ten minutes are forgotten.
+
 Hops are no longer shown. For channel messages, `1r` means this radio heard one
 copy and `2r`, `3r`, … count further copies, whether direct or flood; absent
 `r` means no RX copy was observed by this radio (for example a broker-only

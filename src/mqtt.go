@@ -279,18 +279,20 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 	if a.observers == nil {
 		a.observers = make(map[chanKey]map[string]bool)
 	}
+	if a.observerAt == nil {
+		a.observerAt = make(map[chanKey]uint32)
+	}
 	set := a.observers[obs.key]
 	if set == nil {
 		a.pruneObservers()
 		set = make(map[string]bool)
 		a.observers[obs.key] = set
-		if a.observerAt == nil {
-			a.observerAt = make(map[chanKey]uint32)
-		}
-		a.observerAt[obs.key] = uint32(time.Now().Unix())
 	}
-	newObserver := !set[obs.observer]
-	set[obs.observer] = true
+	newObserver := !set[obs.observer] && len(set) < maxObserversPerKey
+	if newObserver {
+		set[obs.observer] = true
+	}
+	a.observerAt[obs.key] = uint32(time.Now().Unix())
 
 	// Our own send: the echo line is identified by channel+timestamp, not by
 	// the sender name, since several devices may share the same node name.
@@ -370,10 +372,15 @@ func (a *App) observerCount(key chanKey) int {
 	return 0
 }
 
+const (
+	maxObserverKeys    = 512
+	maxObserversPerKey = 256
+)
+
 // pruneObservers forgets observation sets idle longer than ten minutes and
 // caps the map by local arrival time, so a busy broker cannot leak memory.
 func (a *App) pruneObservers() {
-	if len(a.observers) < 512 {
+	if len(a.observers) < maxObserverKeys {
 		return
 	}
 	now := uint32(time.Now().Unix())
@@ -383,7 +390,7 @@ func (a *App) pruneObservers() {
 			delete(a.observerAt, k)
 		}
 	}
-	for len(a.observers) >= 512 {
+	for len(a.observers) >= maxObserverKeys {
 		var oldest chanKey
 		oldestAt := ^uint32(0)
 		found := false

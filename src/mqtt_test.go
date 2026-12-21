@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/OwlShack/meshcore-go"
 	"github.com/OwlShack/meshcore-go/companion"
@@ -121,6 +123,43 @@ func TestObserverCountsChannels(t *testing.T) {
 	}
 	if n := len(app.slots[1].lines); n != 2 {
 		t.Fatalf("lines = %d, want a separate line for the other sender", n)
+	}
+}
+
+// TestObserverTimestampRefreshed: a key receiving new observers is still active
+// and its local timestamp moves forward so idle pruning does not treat it as old.
+func TestObserverTimestampRefreshed(t *testing.T) {
+	app, _, _, _ := channelApp(t)
+	key := chanKey{ch: 0, ts: 2100, sender: "bob", text: "hi"}
+	app.observeChannelMessage(observation(key, "bob", "hi", strings.Repeat("a", 64)))
+	old := uint32(time.Now().Unix()) - 700
+	app.observerAt[key] = old
+	app.observeChannelMessage(observation(key, "bob", "hi", strings.Repeat("b", 64)))
+	if at := app.observerAt[key]; at <= old {
+		t.Fatalf("observer timestamp = %d, want refreshed past %d", at, old)
+	}
+}
+
+// TestObserversPerKeyCapped: distinct observer IDs for one packet key are
+// bounded so a single key cannot grow the observer set without limit.
+func TestObserversPerKeyCapped(t *testing.T) {
+	app, _, _, _ := channelApp(t)
+	key := chanKey{ch: 0, ts: 2200, sender: "bob", text: "hi"}
+	for i := 0; i < maxObserversPerKey+10; i++ {
+		obs := fmt.Sprintf("%064x", i+1)
+		app.observeChannelMessage(observation(key, "bob", "hi", obs))
+	}
+	if got := len(app.observers[key]); got != maxObserversPerKey {
+		t.Fatalf("observer set = %d, want cap %d", got, maxObserversPerKey)
+	}
+	l := app.slots[1].lines[0]
+	if l.msg.Obs != maxObserversPerKey {
+		t.Fatalf("obs = %d, want cap %d", l.msg.Obs, maxObserversPerKey)
+	}
+	// Already-counted observers still do not increment after the cap.
+	app.observeChannelMessage(observation(key, "bob", "hi", fmt.Sprintf("%064x", 1)))
+	if l.msg.Obs != maxObserversPerKey {
+		t.Fatalf("repeat after cap changed obs to %d", l.msg.Obs)
 	}
 }
 
