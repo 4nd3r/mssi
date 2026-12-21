@@ -576,6 +576,6 @@ checksum, and publishes a GitHub Release. The tag subject becomes the release
 title and the tag body becomes the release notes:
 
 ```sh
-git tag -s v0.1.0 -m "mssi v0.1.0" -m "- first public release"
-git push origin v0.1.0
+git tag -s vX -m "mssi vX"
+git push origin vX
 ```
