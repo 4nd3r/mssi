@@ -318,6 +318,63 @@ func (a *App) fetchContacts() ([]contact, error) {
 	return out, nil
 }
 
+// startContactsReload triggers a coalesced background reload of the complete
+// contact list. Only the UI goroutine calls this.
+func (a *App) startContactsReload() {
+	if a.contactsReloading {
+		a.contactsReloadAgain = true
+		return
+	}
+	a.beginContactsReload()
+}
+
+// beginContactsReload starts one reload pass on the UI goroutine.
+func (a *App) beginContactsReload() {
+	a.contactsReloading = true
+	a.logInfo("mesh", "reloading contacts...")
+	go a.reloadContactsAsync()
+}
+
+// reloadContactsAsync fetches the full contact list and applies it on the UI
+// goroutine. Another contact push arriving meanwhile schedules one more pass.
+func (a *App) reloadContactsAsync() {
+	contacts, err := a.fetchContacts()
+	a.post(func() {
+		if err != nil {
+			a.logWarn("mesh", "contacts reload failed: %v", err)
+		} else {
+			a.replaceContacts(contacts)
+		}
+		if a.contactsReloadAgain {
+			a.contactsReloadAgain = false
+			a.beginContactsReload()
+			return
+		}
+		a.contactsReloading = false
+	})
+}
+
+// replaceContacts swaps in a freshly fetched contact list. Existing slots and
+// sources keep their bound names and history, including sources created before
+// a contact was known under fallback naming; renamed or overwritten contacts
+// are deliberately not reconciled here. This is an accepted edge case: a slot
+// whose contact was deleted or overwritten may keep its old prefix and name.
+func (a *App) replaceContacts(contacts []contact) {
+	a.contacts = contacts
+	a.dirty = true
+	a.logInfo("mesh", "%s", countText(len(contacts), "contact", "contacts"))
+}
+
+// hasContactPub reports whether the current contact list contains pub.
+func (a *App) hasContactPub(pub [32]byte) bool {
+	for _, c := range a.contacts {
+		if c.Pub == pub {
+			return true
+		}
+	}
+	return false
+}
+
 // rfRequest serializes a request-mode RF request with channel/DM sends so a
 // temporary flood scope override cannot leak into the request.
 func (a *App) rfRequest(payload []byte, timeout time.Duration, accept ...byte) (result, error) {
@@ -662,6 +719,22 @@ func (a *App) handlePush(r companion.Response) {
 		}
 	case companion.PushPathUpdated:
 		a.refreshContactPath(r)
+	// Contact pushes reload the whole list rather than merging individual
+	// entries; existing slot/source bindings are intentionally left untouched.
+	case companion.PushNewAdvert:
+		if _, ok := r.Data.(companion.PushNewAdvertResponse); ok {
+			a.startContactsReload()
+		}
+	case companion.PushAdvert:
+		// Current firmware announces newly auto-added contacts with this
+		// pubkey-only push; known-contact adverts need no list reload.
+		if c, ok := r.Data.(companion.PushAdvertResponse); ok && !a.hasContactPub(c.PublicKey) {
+			a.startContactsReload()
+		}
+	case companion.PushContactDeleted:
+		if _, ok := r.Data.(companion.PushContactDeletedResponse); ok {
+			a.startContactsReload()
+		}
 	case companion.RespChannelMsgRecv, companion.RespChannelMsgRecvV3,
 		companion.RespContactMsgRecv, companion.RespContactMsgRecvV3:
 		a.incoming(r, false)

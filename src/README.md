@@ -475,7 +475,7 @@ and the message uses the normal foreground.
 
 | level | meaning |
 |---|---|
-| `INFO` | connection and startup milestones, scope summary, MQTT connection |
+| `INFO` | connection and startup milestones, contact reloads, scope summary, MQTT connection |
 | `WARN` | non-fatal problems, such as a failed clock sync or MQTT disconnect |
 | `ERROR` | local errors and failed operations |
 | `DEBUG` | verbose internals, enabled by config `debug` or `MSSI_DEBUG` |
@@ -508,7 +508,7 @@ XDG directories.
 
 | area | limitation |
 |---|---|
-| channels and contacts | no UI or command for adding, editing, or removing them. Use [meshcore-cli](https://github.com/meshcore-dev/meshcore-cli) to manage companion channels and contacts; `mssi` reads them at startup, so restart after changes |
+| channels and contacts | no UI or command for adding, editing, or removing them. Use [meshcore-cli](https://github.com/meshcore-dev/meshcore-cli) to manage companion channels and contacts; channels and non-advert contact edits need a restart. Advert/delete pushes reload the whole contact list for listings and new opens, but existing slots keep their bound names and history (overwritten or renamed contacts are not reconciled) |
 | BLE and reconnect | no BLE and no reconnect. If the link dies the client says `link closed` and exits |
 | passwords | no password prompting or saved passwords. Login uses the guest default or an explicit `l <password>` argument |
 | DM observers/repeats | need the ECDH private key, which `mssi` does not export |

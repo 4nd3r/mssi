@@ -189,7 +189,7 @@ type App struct {
 
 	mqtt atomic.Int32 // MQTT broker state: mqttConnecting/Up
 
-	contacts []contact // set once, before Run
+	contacts []contact // replaced wholesale by contact reloads (UI-owned)
 	channels []chanInfo
 
 	manualChans map[int]bool      // companion channel indexes with "manual"
@@ -210,6 +210,10 @@ type App struct {
 	// draining is true while a message-drain goroutine is running (UI-owned).
 	draining   bool
 	drainAgain bool // a MSG_WAITING push arrived while draining
+	// contactsReloading is true while a contact-list reload goroutine is
+	// running (UI-owned); contactsReloadAgain coalesces pushes during it.
+	contactsReloading   bool
+	contactsReloadAgain bool
 
 	lastStateErr string // last persistence error shown, to avoid repeating it
 
