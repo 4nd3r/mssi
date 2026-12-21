@@ -35,10 +35,9 @@ Builds and tests use `CGO_ENABLED=0` (pure Go, no C library dependency);
 
 BLE addresses are recognised but not implemented.
 
-Built and used only on **Debian Sid (linux/amd64)** with **Go 1.27** and the
-**Alacritty** terminal. That is the only platform where `mssi` is built and used by operator
-(ES5KVLT). Testing is limited to the daily use. Other operating systems,
-architectures and terminal environments are untested.
+Built and used only on **Debian Sid (linux/amd64)** with **Go 1.27** and
+**Alacritty**. Other operating systems, architectures and terminal environments
+are untested; testing is limited to daily use by the operator (ES5KVLT).
 
 ## Keys
 
@@ -58,28 +57,25 @@ architectures and terminal environments are untested.
 | `ctrl+d` | close the current channel/DM slot (unless pinned) |
 | `ctrl+q` | quit (SIGTERM quits through the same cleanup path) |
 
-Mouse input is not captured, so native terminal selection and copy/paste work
-normally. Scrolling is not supported; see Known limitations below.
-
 ## Single instance
 
 Only one `mssi` runs per device target. Runtime files live in
 `$XDG_RUNTIME_DIR/mssi` (fallback `/run/user/<uid>/mssi`) as
-`md5(device_addr)`, mode `0600`, held under an exclusive `flock` for the
-process lifetime with the PID inside. Serial symlinks resolve to the real
-device for `device_addr`, so `/dev/serial/by-id/...` and `/dev/ttyACM0` are the
-same target; BLE MAC addresses are uppercased and TCP addresses stay as entered. The
-original target is still used to open the device and in logs, so a stable
-serial path is shown as configured. Starting against a busy device sends
-SIGTERM to the running instance and waits up to 5 seconds for it to release
-the lock before connecting; failure to exit is an error, never SIGKILL.
+`md5(device_addr)`, mode `0600`, held under an exclusive `flock` for the process
+lifetime with the PID inside. Serial symlinks resolve to the real device for
+`device_addr`, so `/dev/serial/by-id/...` and `/dev/ttyACM0` are the same
+target; BLE MAC addresses are uppercased and TCP addresses stay as entered. The
+original target is still used to open the device and in logs. Starting against
+a busy device sends SIGTERM to the running instance and waits up to 5 seconds
+for it to release the lock before connecting; failure to exit is an error, never
+SIGKILL.
 
 ## Control slot commands
 
 Typed in the control slot. In `> ` mode they are app commands and each line is
-echoed as `> <line>`. In `# ` mode (`ctrl+e`) every line goes to the
-companion's own CLI and is echoed as `# <line>`. An unknown `>` command is an
-error.
+echoed as `> <line>`; an unknown command is an error. In `# ` mode (`ctrl+e`,
+firmware v14+) every line goes to the companion's own CLI and is echoed as
+`# <line>`.
 
 | command | action |
 |---|---|
@@ -142,28 +138,17 @@ keyboard order: number row `1`–`0`, then the QWERTY letter rows.
 | `# ` | command | `CLI_COMMAND` to companion, `CLI_DATA` to repeaters, rooms and sensors | CLI text is not ACKed |
 | `! ` | request | structured protocol requests | decoded replies arrive asynchronously |
 
-The control slot's `# ` mode is the companion's own CLI (firmware v14+).
-
-### Chat mode
-
-`> ` sends a chat message to a companion or a post to a room.
-
-### Command mode
-
-`# ` sends CLI text to the target.
-
 ### Request mode
 
 `! ` sends structured protocol requests to the contact, not text. Typing a
-one-letter verb echoes the canonical request name as a uniform slot line with a
-`!` prefix, plus any arguments as typed (`l` -> `HH:MM:SS me !login`,
-`l secret` -> `HH:MM:SS me !login secret`). Arguments are logged there and in
-prompt history. Replies arrive asynchronously as companion pushes and are noted
-in the contact's slot using the same line layout. A late reply opens the
-contact's slot again and flags it as activity; manual contacts stay in the
-background source and show the reply when opened explicitly. Malformed payloads
-fall back to a raw uppercase hex line. `!info` (`i`) is local and sends nothing
-to the companion.
+one-letter verb echoes the canonical request name with a `!` prefix, plus any
+arguments as typed (`l` -> `HH:MM:SS me !login`, `l secret` ->
+`HH:MM:SS me !login secret`). Arguments are logged and added to prompt history.
+Replies arrive asynchronously as companion pushes and use the same line layout.
+A late reply opens the contact's slot and flags it as activity; manual contacts
+stay in the background source and show the reply when opened explicitly.
+Malformed payloads fall back to a raw uppercase hex line. `!info` (`i`) is local
+and sends nothing to the companion.
 
 | verb | full name | action | decoded reply |
 |---|---|---|---|
@@ -191,19 +176,17 @@ to the companion.
 | `p 0` | set a known zero-hop direct path |
 | `p aabb,ccdd` | set explicit hops, same-width 1–3 byte hex hashes |
 
-`p` without arguments runs path discovery and writes the received-via path when
-the response arrives. `p a` fetches the cached advert path with
-`CMD_GET_ADVERT_PATH` and applies it the same way. `p r` sends
-`CMD_RESET_PATH`. Setting a path re-reads
-the contact with `GetContactByKey` and writes it back with
-`CMD_ADD_UPDATE_CONTACT` so other contact fields are preserved. Success is shown
-as `path set from <old> to <new>`, for example `path set from FLOOD to 0HOP` or
-`path set from 0HOP to AABB,CCDD`. No line is written when the path state does
-not change. Path updates learned by firmware (for example from a flooded login
-or path return via `PUSH_CODE_PATH_UPDATED`) are shown in the contact slot the
-same way. `!discover` (`d`) remains informative only.
+Setting a path re-reads the contact (`GetContactByKey`) and writes it back
+(`CMD_ADD_UPDATE_CONTACT`) so other fields are preserved. Changes print
+`path set from <old> to <new>`; no line is written when the state is unchanged.
+Firmware path updates (`PUSH_CODE_PATH_UPDATED`) print the same way. `!discover`
+(`d`) remains informative only.
 
-Path handling stays explicit: `mssi` never retries sends or resets paths automatically. Anon requests (`owner`, `regions`, `clock`) need a direct contact path; with an unknown path the companion floods and repeaters ignore them. If a normal send reports `IsFlood` while the local contact had a known path, the local mirror is cleared to `FLOOD` (DEBUG note only).
+Path handling is explicit: `mssi` never retries sends or resets paths
+automatically. Anon requests (`owner`, `regions`, `clock`) need a direct contact
+path; with an unknown path the companion floods and repeaters ignore them. If a
+normal send reports `IsFlood` while the local contact had a known path, the
+local mirror is cleared to `FLOOD` (DEBUG note only).
 
 #### Login commands
 
@@ -297,17 +280,17 @@ stable sorted key order. Optional fields are omitted when zero/false/nil.
 | JSON field | meaning |
 |---|---|
 | `ack` | our DM was ACKed |
-| `confirm` | message fields that can confirm this own send; any one clears the unconfirmed dim: `["obs","reps"]` for channel chat, `["ack"]` for plain DM chat, `["reply"]` for reply-capable request echoes; omitted when no confirmation is possible |
-| `dup` | list of sender timestamps of additional consecutive identical messages merged into this line; the first occurrence stays in `timestamp`, absent = one occurrence; capped at 8 entries (messages beyond the cap are not counted); another sighting of an already stored timestamp does not append |
+| `confirm` | evidence fields that can confirm an own send; any one clears the dim: `["obs","reps"]` for channel chat, `["ack"]` for plain DM chat, `["reply"]` for reply-capable request echoes; omitted when none are possible |
+| `dup` | sender timestamps of additional consecutive identical messages merged into this line; absent = one occurrence |
 | `message` | message body text |
-| `obs` | MQTT observer count across message occurrences: each new observer for a packet key adds one; the same observer republishing the same packet key counts once |
+| `obs` | MQTT observer count |
 | `own` | message we sent (our echo line) |
 | `queue` | drained from the companion's offline queue at startup |
 | `reply` | our request echo got a matched reply |
-| `reps` | copies of a channel message this radio heard: received copies start at 1 from the first copy; absent = no RX copy observed (for example broker-only) |
+| `reps` | copies of a channel message this radio heard; absent = no RX copy observed |
 | `scope` | region label the message was sent or heard on |
 | `sender` | sender nick, contact name, or our node name |
-| `timestamp` | Unix seconds: send time for our echo, remote sender time for incoming; first timestamp of a merged line |
+| `timestamp` | Unix seconds; first timestamp of a merged line |
 
 | state item | behaviour |
 |---|---|
@@ -413,36 +396,26 @@ Right-aligned on the first wrapped row. Order `<n>x`, `<n>o`, `<n>r`,
 Observer tracking keeps at most 256 distinct observers per packet key; sets
 idle for ten minutes are forgotten.
 
-Hops are no longer shown. For channel messages, `1r` means this radio heard one
-copy and `2r`, `3r`, … count further copies, whether direct or flood; absent
-`r` means no RX copy was observed by this radio (for example a broker-only
-message shown with `1o`). Direct and single-copy flood receptions are therefore
-not distinguished. Received and own DM repeats are unavailable without the
-ECDH private key, so DMs show only their supported meta (ACK for own DMs).
+Only repeats are shown, not hops. For channel messages `1r` means one copy was
+heard by this radio and `2r`, `3r`, … count further copies regardless of route;
+absent `r` means no RX copy was observed (for example a broker-only message
+showing `1o`). DM repeats require the ECDH private key, so DMs show only ACK
+meta.
 
-Dedupe applies to every source type, including channel and DM chat, request
-echoes, replies and local errors. Only consecutive messages with the same
-sender name and content merge; a message in between breaks the match, so
-`A, B, A` stays three lines. A merge keeps the previous line, its first
-timestamp and its meta unchanged. The `dup` field holds the distinct sender
-timestamps of additional duplicates; another sighting of the first timestamp or
-of one already in `dup` (for example restored history plus a radio delivery)
-merges without appending, while a different timestamp is appended up to 8
-entries. Consecutive identical messages beyond the cap are merged into the line
-but not counted in `dup`. The duplicate's own meta is ignored. Later
-observations, repeats or replies still update the merged line as they arrive:
-each RX copy of a merged duplicate
-increments `Nr`, and each new observer of a duplicate packet key increments
-`No`; the same observer republishing the same packet key counts once. Sender
-timestamps are one-second resolution, so the same sender sending identical
-content twice within one second is indistinguishable from another copy of the
-same packet for `dup`.
+Dedupe applies to every source type, including chat, request echoes, replies and
+local errors. Only consecutive messages with the same sender and content merge;
+an intervening message breaks the match. A merge keeps the first line,
+timestamp and meta; distinct duplicate timestamps are stored in `dup` up to 8
+entries, and repeated sightings of an existing timestamp do not append. Later RX
+copies and new observers still update the merged line; the duplicate's own meta
+is ignored. Sender timestamps have one-second resolution, so identical
+consecutive sends within the same second are indistinguishable from duplicate
+copies for `dup`.
 
-Own messages show no meta until there is at least one of `A`, `<n>r`, `<n>o` or
-`<n>x` (ack, heard repeat, MQTT observer or duplicate). Our own channel messages store
-the scope they were sent with (including the device default, and nothing when
-unscoped), so history written under mixed scopes remains readable and the scope
-appears once evidence makes the meta visible.
+Own messages show no meta until at least one of `A`, `<n>r`, `<n>o` or `<n>x`
+appears. Own channel messages store their send scope (including the device
+default, or nothing when unscoped), so mixed-scope history stays readable and
+the scope appears once evidence makes meta visible.
 
 ## Logging
 
@@ -508,16 +481,12 @@ XDG directories.
 
 | area | limitation |
 |---|---|
-| channels and contacts | no UI or command for adding, editing, or removing them. Use [meshcore-cli](https://github.com/meshcore-dev/meshcore-cli) to manage companion channels and contacts; channels and non-advert contact edits need a restart. Advert/delete pushes reload the whole contact list for listings and new opens, but existing slots keep their bound names and history (overwritten or renamed contacts are not reconciled) |
-| BLE and reconnect | no BLE and no reconnect. If the link dies the client says `link closed` and exits |
-| passwords | no password prompting or saved passwords. Login uses the guest default or an explicit `l <password>` argument |
+| channels and contacts | no UI or command for adding, editing, or removing them. Use [meshcore-cli](https://github.com/meshcore-dev/meshcore-cli) to manage companion channels and contacts; channels and non-advert contact edits need a restart. Advert/delete pushes reload the contact list for listings and new opens, but existing slots keep their names and history (overwritten or renamed contacts are not reconciled) |
+| BLE and reconnect | no BLE, no reconnect, and no advert/notification UI. If the link dies the client logs `link closed` and exits |
 | DM observers/repeats | need the ECDH private key, which `mssi` does not export |
-| DM retries | a DM with no ACK is not retried (sent once, `attempt=0`) |
-| path discovery | `d`/`discover` is informational only. `p` discovers and applies the received-via path explicitly |
 | receive time | no local receive time. The sender timestamp is shown and stored |
 | long packets | packets that do not fit the companion's 176-byte serial frame can miss RX-log metadata (scope and repeats) |
-| scrollback | terminal scrollback/mouse-wheel scrolling of the transcript is not supported: `mssi` uses the alternate screen and full-screen redraw. Scroll the transcript with `PgUp`/`PgDn`; native text selection and copy/paste work because mouse input is not captured |
-| UI | BLE and advert/notification UI are not implemented |
+| scrollback | terminal scrollback and mouse-wheel scrolling are not supported: `mssi` uses the alternate screen and full-screen redraw. Use `PgUp`/`PgDn` to scroll the transcript. Mouse input is not captured, so native terminal selection and copy/paste work normally |
 
 ## Code review
 
