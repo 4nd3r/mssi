@@ -185,6 +185,8 @@ func TestTrimForgetsLineReferences(t *testing.T) {
 	app.trackSent(key, first)
 	app.chanMeta = make(map[chanKey]*chanRec)
 	app.chanMeta[key] = &chanRec{line: first}
+	p := [6]byte{1, 2, 3, 4, 5, 6}
+	app.pathApply = map[[6]byte]*line{p: first}
 	if app.pendingAck == nil {
 		app.pendingAck = make(map[uint32]*line)
 	}
@@ -196,6 +198,12 @@ func TestTrimForgetsLineReferences(t *testing.T) {
 
 	if _, ok := app.sentChan[key]; ok {
 		t.Error("sentChan still references a trimmed line")
+	}
+	if _, ok := app.sentAt[key]; ok {
+		t.Error("sentAt still references a trimmed line")
+	}
+	if _, ok := app.pathApply[p]; ok {
+		t.Error("pathApply still references a trimmed line")
 	}
 	if _, ok := app.chanMeta[key]; ok {
 		t.Error("chanMeta still references a trimmed line")

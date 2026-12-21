@@ -300,6 +300,12 @@ func (a *App) forgetLine(l *line) {
 	for k, ln := range a.sentChan {
 		if ln == l {
 			delete(a.sentChan, k)
+			delete(a.sentAt, k)
+		}
+	}
+	for k, ln := range a.pathApply {
+		if ln == l {
+			delete(a.pathApply, k)
 		}
 	}
 	for k, ln := range a.pendingAck {
