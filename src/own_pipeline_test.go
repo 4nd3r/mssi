@@ -205,3 +205,42 @@ func TestOwnEchoIncludesPreEchoRXCopy(t *testing.T) {
 		t.Fatalf("reps = %d, want 2 after another copy", l.msg.Reps)
 	}
 }
+
+// TestOwnChannelSendWhitespace: channel text with leading or trailing spaces
+// keeps the same body in the local echo, RX log and broker observation.
+func TestOwnChannelSendWhitespace(t *testing.T) {
+	app, psk, entry, _ := channelApp(t)
+	link, cmds := fakeCompanion(t)
+	app.link = link
+	app.cur = 1
+	const text = "  spaced text  "
+
+	app.send(1, text)
+	got := waitCommands(t, cmds, 1)
+	ts := binary.LittleEndian.Uint32(got[0][3:7])
+	drainPost(t, app)
+
+	feedLog(t, app, scopedPacket(t, psk, entry.Hash, ts, "me", text, 1, nil))
+	l := app.slots[1].lines[0]
+	if l.msg.Message != text {
+		t.Fatalf("echo message = %q, want %q", l.msg.Message, text)
+	}
+	if l.msg.Reps != 1 || l.unconfirmed() {
+		t.Fatalf("after RX copy reps = %d, unconfirmed = %v, want 1 and false", l.msg.Reps, l.unconfirmed())
+	}
+
+	pkt := scopedPacket(t, psk, entry.Hash, ts, "me", text, 1, nil)
+	raw, err := pkt.ToBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, _ := json.Marshal(mqttEnvelope{Raw: hex.EncodeToString(raw), Direction: "rx"})
+	obs, ok := app.decodeObservedPacket(fmt.Sprintf("meshcore/XXX/%064x/packets", 1), env)
+	if !ok {
+		t.Fatal("observer packet did not decode")
+	}
+	app.observeChannelMessage(obs)
+	if len(app.slots[1].lines) != 1 || l.msg.Obs != 1 {
+		t.Fatalf("after observer lines = %d, obs = %d, want 1 and 1", len(app.slots[1].lines), l.msg.Obs)
+	}
+}

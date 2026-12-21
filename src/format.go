@@ -113,7 +113,9 @@ func digitRunEnd(s string, i int) int {
 }
 
 // splitNick splits "nick: message" at the first colon. Channel messages carry
-// no sender on the wire; the name is a convention inside the text.
+// no sender on the wire; the name is a convention inside the text. The single
+// separator space is removed and the body is preserved so local echoes and
+// wire copies share the same key.
 func splitNick(text string) (nick, body string, ok bool) {
 	i := strings.IndexByte(text, ':')
 	if i < 0 {
@@ -123,7 +125,7 @@ func splitNick(text string) (nick, body string, ok bool) {
 	if nick == "" {
 		return "", "", false
 	}
-	return nick, strings.TrimSpace(text[i+1:]), true
+	return nick, strings.TrimPrefix(text[i+1:], " "), true
 }
 
 func fmtTime(t time.Time) string { return t.Format("15:04:05") }
