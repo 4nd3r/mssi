@@ -63,22 +63,20 @@ func nextManageCommand(t *testing.T, cmds <-chan []byte) []byte {
 func TestHelpCommand(t *testing.T) {
 	app := testApp()
 	app.command("h")
-	got := strings.Join(app.slots[0].texts(), "\n")
-	for _, want := range []string{
-		"l, lc, lu, lr, lm, ls, lf [query]",
-		"o, oc, ou, or, om, os, of [query]",
-		"r, rc, ru, rr, rm, rs <query>",
-		"nc #name",
-		"nc <psk> <name>",
-		"nr, nu, nm, ns <pubkey> <name>",
-		"a0",
-		"af",
-		"ff <query>",
-		"h",
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("help missing %q in:\n%s", want, got)
-		}
+	want := strings.Join([]string{
+		"> h",
+		"   nc, nu, nr, nm, ns     [key] <[#]name>   create channels and contacts",
+		"l, lc, lu, lr, lm, ls, lf [query]           list channels and contacts",
+		"o, oc, ou, or, om, os, of [query]           open channels and contacts",
+		"r, rc, ru, rr, rm, rs     <query>           remove channels and contacts",
+		"",
+		"ff <query>   toggle contact favorite flag",
+		"",
+		"a0   send 0hop advert",
+		"af   send flood advert",
+	}, "\n")
+	if got := strings.Join(app.slots[0].texts(), "\n"); got != want {
+		t.Fatalf("help =\n%s\nwant:\n%s", got, want)
 	}
 }
 
