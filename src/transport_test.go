@@ -26,10 +26,3 @@ func TestClassifyTransport(t *testing.T) {
 		}
 	}
 }
-
-// TestOpenTransportBLE: recognised but not implemented.
-func TestOpenTransportBLE(t *testing.T) {
-	if _, err := openTransport("aa:bb:cc:dd:ee:ff"); err == nil {
-		t.Fatal("BLE target must return an error")
-	}
-}

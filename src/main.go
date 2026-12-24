@@ -48,10 +48,10 @@ func main() {
 	}
 	target := resolveTarget(os.Args, cfg)
 	if target == "" {
-		fmt.Fprintf(os.Stderr, "usage: %s [device|host[:port]]\n", os.Args[0])
+		fmt.Fprintf(os.Stderr, "usage: %s [device|host[:port]|mac]\n", os.Args[0])
 		fmt.Fprintf(os.Stderr, "  /dev/ttyACM0        serial companion\n")
 		fmt.Fprintf(os.Stderr, "  192.168.1.50        TCP companion (port 5000)\n")
-		fmt.Fprintf(os.Stderr, "  aa:bb:cc:dd:ee:ff   BLE companion (not yet)\n")
+		fmt.Fprintf(os.Stderr, "  aa:bb:cc:dd:ee:ff   BLE companion (paired via BlueZ)\n")
 		fmt.Fprintf(os.Stderr, "  (defaults to the \"device\" key in the mssi config)\n")
 		os.Exit(2)
 	}
@@ -110,6 +110,7 @@ func main() {
 	app.StartMQTT()
 
 	err = app.Run()
+	scr.Fini()
 	app.Stop()
 	link.Close()
 	if app.mqttDone != nil {
@@ -122,7 +123,6 @@ func main() {
 	case <-link.runDone:
 	case <-time.After(time.Second):
 	}
-	scr.Fini()
 	if app.sigterm {
 		logStderr(levelInfo, "mssi", "stopped by sigterm")
 	}

@@ -6,6 +6,7 @@ require (
 	github.com/OwlShack/meshcore-go v1.11.0
 	github.com/eclipse/paho.mqtt.golang v1.5.2
 	github.com/gdamore/tcell/v2 v2.13.10
+	github.com/godbus/dbus/v5 v5.2.4
 	github.com/rivo/uniseg v0.4.7
 	go.bug.st/serial v1.8.0
 	golang.org/x/sys v0.47.0

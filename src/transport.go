@@ -1,6 +1,6 @@
 // Connection target handling: turn the CLI argument (or the config "device"
-// value) into a byte stream. Serial at 115200, TCP with a default port; BLE is
-// recognised but not implemented.
+// value) into a byte stream. Serial at 115200, TCP with a default port, BLE
+// through BlueZ D-Bus (already paired).
 package main
 
 import (
@@ -59,12 +59,12 @@ func deviceAddr(target string) string {
 // openTransport turns the single CLI argument into a byte stream.
 //
 //	/dev/ttyACM0, /dev/serial/by-id/…     -> serial 115200 (absolute path)
-//	aa:bb:cc:dd:ee:ff                     -> BLE (not yet implemented)
+//	aa:bb:cc:dd:ee:ff                     -> BLE via BlueZ (already paired)
 //	host or host:port                     -> TCP (default port 5000)
 func openTransport(arg string) (io.ReadWriteCloser, error) {
 	switch classifyTransport(arg) {
 	case transportBLE:
-		return nil, fmt.Errorf("BLE transport not implemented yet (use serial or TCP)")
+		return openBLE(arg)
 	case transportSerial:
 		return openSerial(arg)
 	}

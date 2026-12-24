@@ -1,6 +1,6 @@
 # mssi
 
-Terminal client for **MeshCore companion** radios over USB serial or TCP.
+Terminal client for **MeshCore companion** radios over USB serial, TCP, or BLE.
 
 `mssi` reads contacts, channels and messages from a companion, shows channel and
 DM conversations, sends text, and can follow the same channel traffic on a
@@ -32,8 +32,11 @@ Builds and tests use `CGO_ENABLED=0` (pure Go, no C library dependency);
 | `mssi /dev/ttyACM0` | serial companion |
 | `mssi 192.168.1.50` | TCP companion, default port 5000 |
 | `mssi 192.168.1.50:5000` | TCP companion with explicit port |
+| `mssi aa:bb:cc:dd:ee:ff` | BLE companion, already paired with BlueZ |
 
-BLE addresses are recognised but not implemented.
+BLE targets connect through BlueZ over D-Bus on Linux. Pair the companion once
+with `bluetoothctl` (or a desktop Bluetooth tool) before starting `mssi`; `mssi`
+starts an LE scan for the given MAC and does not pair or prompt for a PIN.
 
 Built and used only on **Debian Sid (linux/amd64)** with **Go 1.27** and
 **Alacritty**. Other operating systems, architectures and terminal environments
@@ -232,7 +235,7 @@ entries are known-only labels for regions whose traffic occasionally arrives.
 
 | key | value | behaviour |
 |---|---|---|
-| `device` | string | default target when no argument is given. The argument wins. Absolute paths are serial ports, six-octet colon-separated hex MACs are BLE, and anything else is a TCP host with optional port; stable `/dev/serial/by-id/…` paths survive replugging |
+| `device` | string | default target when no argument is given. The argument wins. Absolute paths are serial ports, six-octet colon-separated hex MACs are already-paired BLE devices, and anything else is a TCP host with optional port; stable `/dev/serial/by-id/…` paths survive replugging |
 | `open` | list of queries | slots opened and pinned at startup, in list order. A slot opens only for a unique match |
 | `manual` | list of queries | sources that never open a slot on their own, with no window and no activity. Messages and history are still collected, and no slot key is reserved. Ignored for auto-open when the same entry is also in `open`. Open explicitly with `o`, silence with `ctrl+d` |
 | `mqtt` | broker address | observer broker `host[:port]`, default port 1883, anonymous. A non-empty `MSSI_MQTT` environment variable always overrides this value |
@@ -474,15 +477,17 @@ real binary against a fake companion: startup logs, sends, scope set/send/clear,
 queued messages, DM ACK, listings, manual/pinned slots, CLI passthrough,
 history. The MQTT integration
 test replays a captured observer stream from a local fake broker through the
-real paho connection path, so it also stays offline. Tests never touch the real
-XDG directories.
+real paho connection path, so it also stays offline. BLE tests use fake BlueZ
+objects and notification signals, so they need no Bluetooth hardware or system
+bus. Tests never touch the real XDG directories.
 
 ## Known limitations
 
 | area | limitation |
 |---|---|
 | channels and contacts | no UI or command for adding, editing, or removing them. Use [meshcore-cli](https://github.com/meshcore-dev/meshcore-cli) to manage companion channels and contacts; channels and non-advert contact edits need a restart. Advert/delete pushes reload the contact list for listings and new opens, but existing slots keep their names and history (overwritten or renamed contacts are not reconciled) |
-| BLE and reconnect | no BLE, no reconnect, and no advert/notification UI. If the link dies the client logs `link closed` and exits |
+| BLE pairing and device selection | `mssi` connects only to the specified already-paired MAC; it does not list or select devices, pair or handle PINs. Pair with `bluetoothctl` first |
+| reconnect | no reconnect and no advert/notification UI. If the link dies the client logs `link closed` and exits |
 | DM observers/repeats | need the ECDH private key, which `mssi` does not export |
 | receive time | no local receive time. The sender timestamp is shown and stored |
 | long packets | packets that do not fit the companion's 176-byte serial frame can miss RX-log metadata (scope and repeats) |
