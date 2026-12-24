@@ -608,10 +608,17 @@ func (a *App) writeContactPath(c contact, pathLen byte, path []byte) error {
 	if err != nil {
 		return err
 	}
-	// Serialize the read-modify-write pair with reset path updates so two
-	// concurrent commands cannot interleave their GetContact/AddUpdateContact.
-	a.pathMu.Lock()
-	defer a.pathMu.Unlock()
+	return a.updateContact(c, func(upd *companion.AddUpdateContactCommand) {
+		upd.OutPathLen = pathLen
+		upd.OutPath = path
+	})
+}
+
+// updateContact re-reads a contact and writes back the edited record, so
+// concurrent read-modify-write updates cannot lose each other's fields.
+func (a *App) updateContact(c contact, edit func(*companion.AddUpdateContactCommand)) error {
+	a.contactMu.Lock()
+	defer a.contactMu.Unlock()
 	res, err := a.rfRequest(
 		companion.GetContactByKeyCommand{PublicKey: c.Pub}.ToBytes(),
 		5*time.Second, companion.RespContact, companion.RespErr)
@@ -624,9 +631,12 @@ func (a *App) writeContactPath(c contact, pathLen byte, path []byte) error {
 	}
 	upd := companion.AddUpdateContactCommand{
 		PublicKey: cr.PublicKey, Type: cr.Type, Flags: cr.Flags,
-		OutPathLen: pathLen, OutPath: path, Name: cr.AdvertName,
+		OutPathLen: cr.OutPathLen, OutPath: cr.OutPath[:], Name: cr.AdvertName,
 		LastAdvert: cr.LastAdvert, Latitude: cr.AdvertLatitude,
 		Longitude: cr.AdvertLongitude, LastModified: cr.LastModified,
+	}
+	if edit != nil {
+		edit(&upd)
 	}
 	_, err = a.rfRequest(upd.ToBytes(), 5*time.Second, companion.RespOk, companion.RespErr)
 	return err
@@ -678,8 +688,8 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 	if strings.EqualFold(arg, "r") {
 		delete(a.pathApply, prefix)
 		go func() {
-			a.pathMu.Lock()
-			defer a.pathMu.Unlock()
+			a.contactMu.Lock()
+			defer a.contactMu.Unlock()
 			_, err := a.rfRequest(
 				companion.ResetPathCommand{PublicKey: c.Pub}.ToBytes(),
 				5*time.Second, companion.RespOk, companion.RespErr)

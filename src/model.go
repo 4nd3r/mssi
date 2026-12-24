@@ -182,15 +182,17 @@ type App struct {
 	input  []rune
 	curPos int
 
-	sendMu   sync.Mutex    // serializes sends so a scope override cannot interleave
-	sendPrev chan struct{} // completion turn of the previously submitted send
-	pathMu   sync.Mutex    // serializes contact path read-modify-write updates
-	updates  *updateQueue  // closures posted by background work, applied in order
+	sendMu    sync.Mutex    // serializes sends so a scope override cannot interleave
+	sendPrev  chan struct{} // completion turn of the previously submitted send
+	contactMu sync.Mutex    // serializes contact read-modify-write updates
+	manageMu  sync.Mutex    // serializes add/remove/toggle commands
+	updates   *updateQueue  // closures posted by background work, applied in order
 
 	mqtt atomic.Int32 // MQTT broker state: mqttConnecting/Up
 
-	contacts []contact // replaced wholesale by contact reloads (UI-owned)
-	channels []chanInfo
+	contacts    []contact // replaced wholesale by contact reloads (UI-owned)
+	channels    []chanInfo
+	maxChannels int // companion channel slots, from device info
 
 	manualChans map[int]bool      // companion channel indexes with "manual"
 	manualDMs   map[[32]byte]bool // contact public keys with "manual"
@@ -243,14 +245,15 @@ type App struct {
 func NewApp(scr tcell.Screen, link *Link, d dirs, cfg *scopeConfig) *App {
 	debugAll, debugMods := resolveDebug(cfg.debug, cfg.debugMods)
 	a := &App{
-		scr:       scr,
-		updates:   newUpdateQueue(),
-		dirty:     true,
-		stop:      make(chan struct{}),
-		dirs:      d,
-		scopes:    cfg,
-		debug:     debugAll,
-		debugMods: debugMods,
+		scr:         scr,
+		updates:     newUpdateQueue(),
+		dirty:       true,
+		stop:        make(chan struct{}),
+		dirs:        d,
+		scopes:      cfg,
+		maxChannels: 8,
+		debug:       debugAll,
+		debugMods:   debugMods,
 	}
 	a.slots = make([]*slot, len(slotKeys))
 	for i := range a.slots {

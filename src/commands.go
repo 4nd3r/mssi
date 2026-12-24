@@ -73,6 +73,35 @@ func (a *App) command(text string) {
 		name = text[:i]
 		arg = strings.TrimSpace(text[i+1:])
 	}
+	switch name {
+	case "h":
+		a.printHelp()
+		return
+	case "a0":
+		a.advertCommand(false)
+		return
+	case "af":
+		a.advertCommand(true)
+		return
+	case "nc":
+		a.newChannelCommand(arg)
+		return
+	case "nr":
+		a.newContactCommand(advTypeRepeater, arg)
+		return
+	case "nu":
+		a.newContactCommand(advTypeChat, arg)
+		return
+	case "nm":
+		a.newContactCommand(advTypeRoom, arg)
+		return
+	case "ns":
+		a.newContactCommand(advTypeSensor, arg)
+		return
+	case "ff":
+		a.favoriteCommand(arg)
+		return
+	}
 	kind, filter, ok := parseTypeCommand(name)
 	if !ok {
 		// Chat mode is for app commands only; "# " mode is the way to reach
@@ -98,18 +127,54 @@ func (a *App) command(text string) {
 		// least two characters.
 		es := a.listEntries("l")
 		a.printList(applyListFilters(es, filter, arg, 2))
+	case "r":
+		if arg == "" {
+			a.logWarn("ui", "remove needs a query")
+			return
+		}
+		es := applyListFilters(a.listEntries("l"), filter, arg, 1)
+		switch len(es) {
+		case 0:
+		case 1:
+			a.removeEntry(es[0])
+		default:
+			a.printList(es)
+		}
 	}
 }
 
-// parseTypeCommand splits a command name into kind ("l" or "o") and optional
-// attached type filter. Valid names are l, o, and l/o followed by one type
-// symbol (e.g. lc, lr, oc, om).
+var helpLines = []string{
+	"l, lc, lu, lr, lm, ls, lf [query]   list channels and contacts",
+	"o, oc, ou, or, om, os, of [query]   open channel/contact; no query: list open slots",
+	"r, rc, ru, rr, rm, rs <query>       remove channels and contacts",
+	"nc #name                            create hashtag channel",
+	"nc <psk> <name>                     create channel with 32-hex PSK",
+	"nr, nu, nm, ns <pubkey> <name>      create repeater/user/room/sensor contact",
+	"a0                                  send zero-hop advert",
+	"af                                  send flood advert",
+	"ff <query>                          toggle favorite flag",
+	"h                                   show this help",
+}
+
+func (a *App) printHelp() {
+	for _, line := range helpLines {
+		a.control(line)
+	}
+}
+
+// parseTypeCommand splits a command name into kind ("l", "o" or "r") and
+// optional attached type filter. Valid names are l/o/r, and l/o/r followed by
+// one type symbol (e.g. lc, lr, oc, om, rc, ru). "rf" is not a remove filter.
 func parseTypeCommand(name string) (kind, filter string, ok bool) {
-	if len(name) == 0 || len(name) > 2 || (name[0] != 'l' && name[0] != 'o') {
+	if len(name) == 0 || len(name) > 2 ||
+		(name[0] != 'l' && name[0] != 'o' && name[0] != 'r') {
 		return "", "", false
 	}
 	if len(name) == 1 {
 		return string(name[0]), "", true
+	}
+	if name[0] == 'r' && strings.EqualFold(name[1:], "f") {
+		return "", "", false
 	}
 	if !isFilterSymbol(name[1:]) {
 		return "", "", false

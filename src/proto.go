@@ -208,6 +208,7 @@ func (a *App) Init() error {
 			}
 		}
 	}
+	a.maxChannels = maxCh
 	board := a.companionCLI("board")
 	version := a.companionCLI("ver")
 	if hasDevInfo {

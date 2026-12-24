@@ -90,6 +90,14 @@ firmware v14+) every line goes to the companion's own CLI and is echoed as
 | `oc`, `ou`, `or`, `om`, `os`, `of` | open-slot list filtered by type |
 | `o <query>` | open a channel or contact matching query |
 | `oc <query>` etc. | open within a type, e.g. `oc test` |
+| `a0` / `af` | send self advert: zero-hop / flood |
+| `nc #name` | create hashtag channel, PSK derived from `#name` |
+| `nc <PSK> <name>` | create channel with 32-hex-character PSK |
+| `nr`, `nu`, `nm`, `ns <pubkey> <name>` | create repeater, user, room or sensor contact |
+| `r <query>` | remove a matching channel or contact |
+| `rc`, `ru`, `rr`, `rm`, `rs <query>` | remove within a type only |
+| `ff <query>` | toggle the favourite flag on a contact |
+| `h` | show all control-slot commands |
 
 Type selectors attach to the command without a space. Queries always follow a
 space. For example `lr foo` lists repeaters matching `foo`, `l mesh` searches
@@ -116,6 +124,17 @@ none match.
 that have an open visible slot. `l` sorts case-insensitively with numeric runs
 compared by value (`Link 2` before `Link 10`). `o` listings sort by slot key in
 keyboard order: number row `1`–`0`, then the QWERTY letter rows.
+
+`r`/`rX` use the same fuzzy matching as `oX` and require exactly one match;
+several matches print the matching rows and nothing is removed. Before a remove
+is sent the control slot logs
+`INFO mesh removed <channel|user|repeater|room|sensor> <psk|pubkey> <name>`
+with the full PSK/pubkey so it can be restored. Successful creates log
+`INFO mesh new ...` in the same form; `ff` logs
+`INFO mesh set|unset favorite <pubkey> <name>`; adverts log
+`INFO mesh sent 0hop|flood advert`. `ff` matches contacts only and also
+requires one match. `nc` and `nr`/`nu`/`nm`/`ns` reject names over 31 bytes and
+`nr`/`nu`/`nm`/`ns` require a full 64-hex-character public key.
 
 | row part | meaning |
 |---|---|
@@ -489,7 +508,7 @@ bus. Tests never touch the real XDG directories.
 
 | area | limitation |
 |---|---|
-| channels and contacts | no UI or command for adding, editing, or removing them. Use [meshcore-cli](https://github.com/meshcore-dev/meshcore-cli) to manage companion channels and contacts; channels and non-advert contact edits need a restart. Advert/delete pushes reload the contact list for listings and new opens, but existing slots keep their names and history (overwritten or renamed contacts are not reconciled) |
+| channels and contacts | add/remove channels and contacts with `nc`, `nr`/`nu`/`nm`/`ns` and `r`/`rX`, and toggle favourite with `ff`. There is no UI or command for editing names, keys, types or other fields; use [meshcore-cli](https://github.com/meshcore-dev/meshcore-cli). Advert/delete pushes reload the contact list for listings and new opens, but existing slots keep their names and history (overwritten or renamed contacts are not reconciled) |
 | BLE pairing and device selection | `mssi` connects only to the specified already-paired MAC; it does not list or select devices, pair or handle PINs. Pair with `bluetoothctl` first |
 | reconnect | no reconnect and no advert/notification UI. If the link dies the client logs `link closed` and exits |
 | DM observers/repeats | need the ECDH private key, which `mssi` does not export |
