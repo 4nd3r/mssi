@@ -58,7 +58,7 @@ are untested; testing is limited to daily use by the operator (ES5KVLT).
 | `ctrl+s` | cycle the channel scope (session override) |
 | `ctrl+e` | cycle input mode: chat → request → command (rooms/companions), request ↔ command (repeaters/sensors), or app commands ↔ companion CLI (control) |
 | `ctrl+d` | close the current channel/DM slot (unless pinned) |
-| `ctrl+q` | quit (SIGTERM quits through the same cleanup path) |
+| `ctrl+q` | quit from any stage, including connection and startup reads; SIGTERM uses the same path |
 
 ## Single instance
 

@@ -198,8 +198,9 @@ type App struct {
 
 	quit    bool
 	dirty   bool
-	signals <-chan os.Signal // SIGTERM channel; quitting is handled in Run
-	sigterm bool             // Run quit because SIGTERM arrived
+	keys    chan tcell.Event // input events from the single PollEvent goroutine
+	signals <-chan os.Signal // SIGTERM channel; quitting is handled in startup/Run
+	sigterm bool             // quit because SIGTERM arrived
 
 	stop     chan struct{} // closed by Stop to unwind MQTT and other loops
 	stopOnce sync.Once
@@ -243,7 +244,6 @@ func NewApp(scr tcell.Screen, link *Link, d dirs, cfg *scopeConfig) *App {
 	debugAll, debugMods := resolveDebug(cfg.debug, cfg.debugMods)
 	a := &App{
 		scr:       scr,
-		link:      link,
 		updates:   newUpdateQueue(),
 		dirty:     true,
 		stop:      make(chan struct{}),
@@ -257,10 +257,17 @@ func NewApp(scr tcell.Screen, link *Link, d dirs, cfg *scopeConfig) *App {
 		a.slots[i] = newSlot()
 	}
 	a.slots[0].target = &target{kind: statusKind}
+	a.attachLink(link)
+	return a
+}
+
+// attachLink sets the link once transport setup completes and installs the
+// debug RX hook if configured.
+func (a *App) attachLink(link *Link) {
+	a.link = link
 	if link != nil && a.debugEnabled("link") {
 		link.SetRxHook(a.traceCompanionFrame)
 	}
-	return a
 }
 
 // slotKey is the displayed slot character: letters are shown uppercase, while

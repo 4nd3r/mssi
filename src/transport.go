@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -61,14 +62,22 @@ func deviceAddr(target string) string {
 //	/dev/ttyACM0, /dev/serial/by-id/…     -> serial 115200 (absolute path)
 //	aa:bb:cc:dd:ee:ff                     -> BLE via BlueZ (already paired)
 //	host or host:port                     -> TCP (default port 5000)
-func openTransport(arg string) (io.ReadWriteCloser, error) {
+func openTransport(ctx context.Context, arg string) (io.ReadWriteCloser, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	switch classifyTransport(arg) {
 	case transportBLE:
-		return openBLE(arg)
+		return openBLE(ctx, arg)
 	case transportSerial:
-		return openSerial(arg)
+		port, err := openSerial(arg)
+		if err == nil && ctx.Err() != nil {
+			_ = port.Close()
+			return nil, ctx.Err()
+		}
+		return port, err
 	}
-	return openTCP(arg)
+	return openTCP(ctx, arg)
 }
 
 func openSerial(dev string) (io.ReadWriteCloser, error) {
@@ -84,18 +93,15 @@ func openSerial(dev string) (io.ReadWriteCloser, error) {
 	return port, nil
 }
 
-func openTCP(arg string) (io.ReadWriteCloser, error) {
+func openTCP(ctx context.Context, arg string) (io.ReadWriteCloser, error) {
 	addr := arg
 	if _, _, err := net.SplitHostPort(arg); err != nil {
 		addr = net.JoinHostPort(arg, "5000")
 	}
-	conn, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	dialer := net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("tcp %s: %w", addr, err)
-	}
-	if tc, ok := conn.(*net.TCPConn); ok {
-		tc.SetKeepAlive(true)
-		tc.SetKeepAlivePeriod(30 * time.Second)
 	}
 	return conn, nil
 }

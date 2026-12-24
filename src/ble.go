@@ -36,8 +36,11 @@ var bleSignalMatch = []dbus.MatchOption{
 type managedObjects map[dbus.ObjectPath]map[string]map[string]dbus.Variant
 
 // openBLE connects to the paired companion with the given MAC using BlueZ over
-// the D-Bus system bus.
-func openBLE(mac string) (io.ReadWriteCloser, error) {
+// the D-Bus system bus. The context cancels connection and setup attempts.
+func openBLE(ctx context.Context, mac string) (io.ReadWriteCloser, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("ble %s: %w", mac, err)
+	}
 	bus, err := dbus.ConnectSystemBus()
 	if err != nil {
 		return nil, fmt.Errorf("ble %s: system bus: %w", mac, err)
@@ -61,12 +64,12 @@ func openBLE(mac string) (io.ReadWriteCloser, error) {
 	}
 	startDiscovery := func(adapterPath dbus.ObjectPath) error {
 		adapter = bus.Object(bluezService, adapterPath)
-		ctx, cancel := context.WithTimeout(context.Background(), bleCleanupTimeout)
-		_ = adapter.CallWithContext(ctx, "org.bluez.Adapter1.SetDiscoveryFilter", 0,
+		filterCtx, cancel := context.WithTimeout(ctx, bleCleanupTimeout)
+		_ = adapter.CallWithContext(filterCtx, "org.bluez.Adapter1.SetDiscoveryFilter", 0,
 			map[string]any{"Transport": "le"}).Err
 		cancel()
-		ctx, cancel = context.WithTimeout(context.Background(), bleSetupTimeout)
-		err := adapter.CallWithContext(ctx, "org.bluez.Adapter1.StartDiscovery", 0).Err
+		startCtx, cancel := context.WithTimeout(ctx, bleSetupTimeout)
+		err := adapter.CallWithContext(startCtx, "org.bluez.Adapter1.StartDiscovery", 0).Err
 		cancel()
 		switch {
 		case err == nil:
@@ -96,7 +99,7 @@ func openBLE(mac string) (io.ReadWriteCloser, error) {
 		_ = bus.Close()
 	}
 
-	objs, err := bluezObjects(bus)
+	objs, err := bluezObjects(ctx, bus)
 	if err != nil {
 		release(false, false)
 		return nil, fmt.Errorf("ble %s: %w", mac, err)
@@ -128,7 +131,7 @@ func openBLE(mac string) (io.ReadWriteCloser, error) {
 			return nil, fmt.Errorf("ble %s: %w", mac, err)
 		}
 		if findErr != nil {
-			devicePath, objs, err = waitBLEDevice(bus, mac, bleSetupTimeout)
+			devicePath, objs, err = waitBLEDevice(ctx, bus, mac, bleSetupTimeout)
 			if err != nil {
 				release(false, false)
 				return nil, fmt.Errorf("ble %s: %w", mac, err)
@@ -142,17 +145,17 @@ func openBLE(mac string) (io.ReadWriteCloser, error) {
 			}
 		}
 		if !connected {
-			ctx, cancel := context.WithTimeout(context.Background(), bleConnectTimeout)
-			err := device.CallWithContext(ctx, "org.bluez.Device1.Connect", 0).Err
+			connCtx, cancel := context.WithTimeout(ctx, bleConnectTimeout)
+			err := device.CallWithContext(connCtx, "org.bluez.Device1.Connect", 0).Err
 			cancel()
 			if err != nil && !isDBusError(err, "org.bluez.Error.AlreadyConnected") {
-				release(false, false)
+				release(false, ctx.Err() != nil)
 				return nil, fmt.Errorf("ble %s: connect: %w", mac, err)
 			}
 		}
 	}
 
-	if err := waitBLEReady(device, bleSetupTimeout); err != nil {
+	if err := waitBLEReady(ctx, device, bleSetupTimeout); err != nil {
 		release(false, true)
 		return nil, fmt.Errorf("ble %s: %w", mac, err)
 	}
@@ -160,7 +163,7 @@ func openBLE(mac string) (io.ReadWriteCloser, error) {
 
 	// Services are resolved only after the connection is up; read the object
 	// tree again to find the GATT paths.
-	objs, err = bluezObjects(bus)
+	objs, err = bluezObjects(ctx, bus)
 	if err != nil {
 		release(false, true)
 		return nil, fmt.Errorf("ble %s: %w", mac, err)
@@ -182,7 +185,10 @@ func openBLE(mac string) (io.ReadWriteCloser, error) {
 		return nil, fmt.Errorf("ble %s: watch signals: %w", mac, err)
 	}
 
+	writeCtx, writeCancel := context.WithCancel(context.Background())
 	b := &bleTransport{
+		ctx:        writeCtx,
+		cancel:     writeCancel,
 		signals:    signals,
 		devicePath: devicePath,
 		txPath:     txPath,
@@ -196,8 +202,8 @@ func openBLE(mac string) (io.ReadWriteCloser, error) {
 	}
 	go b.watch()
 
-	ctx, cancel := context.WithTimeout(context.Background(), bleSetupTimeout)
-	err = txChar.CallWithContext(ctx, "org.bluez.GattCharacteristic1.StartNotify", 0).Err
+	notifyCtx, cancel := context.WithTimeout(ctx, bleSetupTimeout)
+	err = txChar.CallWithContext(notifyCtx, "org.bluez.GattCharacteristic1.StartNotify", 0).Err
 	cancel()
 	if err != nil {
 		_ = b.Close()
@@ -206,9 +212,9 @@ func openBLE(mac string) (io.ReadWriteCloser, error) {
 	return b, nil
 }
 
-func bluezObjects(bus *dbus.Conn) (managedObjects, error) {
+func bluezObjects(ctx context.Context, bus *dbus.Conn) (managedObjects, error) {
 	var objs managedObjects
-	err := bus.Object(bluezService, "/").Call(
+	err := bus.Object(bluezService, "/").CallWithContext(ctx,
 		"org.freedesktop.DBus.ObjectManager.GetManagedObjects", 0).Store(&objs)
 	if err != nil {
 		return nil, fmt.Errorf("BlueZ object manager: %w", err)
@@ -266,10 +272,13 @@ func findBLEAdapter(objs managedObjects) (dbus.ObjectPath, error) {
 	return candidates[0], nil
 }
 
-func waitBLEDevice(bus *dbus.Conn, mac string, timeout time.Duration) (dbus.ObjectPath, managedObjects, error) {
+func waitBLEDevice(ctx context.Context, bus *dbus.Conn, mac string, timeout time.Duration) (dbus.ObjectPath, managedObjects, error) {
 	deadline := time.Now().Add(timeout)
 	for {
-		objs, err := bluezObjects(bus)
+		if err := ctx.Err(); err != nil {
+			return "", nil, err
+		}
+		objs, err := bluezObjects(ctx, bus)
 		if err != nil {
 			return "", nil, err
 		}
@@ -280,7 +289,20 @@ func waitBLEDevice(bus *dbus.Conn, mac string, timeout time.Duration) (dbus.Obje
 		if time.Now().After(deadline) {
 			return "", nil, err
 		}
-		time.Sleep(100 * time.Millisecond)
+		if !sleepBLE(ctx, 100*time.Millisecond) {
+			return "", nil, ctx.Err()
+		}
+	}
+}
+
+func sleepBLE(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
 	}
 }
 
@@ -334,10 +356,13 @@ func findBLEUART(objs managedObjects, devicePath dbus.ObjectPath) (tx, rx dbus.O
 	return tx, rx, nil
 }
 
-func waitBLEReady(device dbus.BusObject, timeout time.Duration) error {
+func waitBLEReady(ctx context.Context, device dbus.BusObject, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	wasConnected := false
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		connected, err := boolProperty(device, "org.bluez.Device1.Connected")
 		if err != nil {
 			return fmt.Errorf("read Connected: %w", err)
@@ -358,7 +383,9 @@ func waitBLEReady(device dbus.BusObject, timeout time.Duration) error {
 			return fmt.Errorf("timeout waiting for BlueZ services (connected=%v resolved=%v)",
 				connected, resolved)
 		}
-		time.Sleep(50 * time.Millisecond)
+		if !sleepBLE(ctx, 50*time.Millisecond) {
+			return ctx.Err()
+		}
 	}
 }
 
@@ -406,6 +433,8 @@ func dbusNotify(obj dbus.BusObject, method string, args ...any) {
 // bare GATT payloads BLE carries. One write is one command frame; each TX
 // notification becomes one incoming frame.
 type bleTransport struct {
+	ctx        context.Context // canceled on close so in-flight writes abort
+	cancel     context.CancelFunc
 	signals    chan *dbus.Signal
 	devicePath dbus.ObjectPath
 	txPath     dbus.ObjectPath
@@ -428,7 +457,12 @@ func (b *bleTransport) fail(err error) {
 		b.err = err
 	}
 	b.errMu.Unlock()
-	b.doneOnce.Do(func() { close(b.done) })
+	b.doneOnce.Do(func() {
+		close(b.done)
+		if b.cancel != nil {
+			b.cancel()
+		}
+	})
 }
 
 func (b *bleTransport) readError() error {
@@ -542,7 +576,11 @@ func (b *bleTransport) Write(p []byte) (int, error) {
 	if b.writeFn == nil {
 		return 0, errors.New("ble transport not writable")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), bleWriteTimeout)
+	base := b.ctx
+	if base == nil {
+		base = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(base, bleWriteTimeout)
 	defer cancel()
 	if err := b.writeFn(ctx, frame.Data); err != nil {
 		return 0, fmt.Errorf("ble write: %w", err)
@@ -552,7 +590,12 @@ func (b *bleTransport) Write(p []byte) (int, error) {
 
 func (b *bleTransport) Close() error {
 	b.closeOnce.Do(func() {
-		b.doneOnce.Do(func() { close(b.done) })
+		b.doneOnce.Do(func() {
+			close(b.done)
+			if b.cancel != nil {
+				b.cancel()
+			}
+		})
 		if b.closeFn != nil {
 			b.closeFn()
 		}

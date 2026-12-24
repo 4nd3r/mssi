@@ -1,12 +1,14 @@
 // Package main implements mssi, a terminal client for a MeshCore companion
-// radio. Startup resolves the connection target, opens the transport, creates
-// the screen and App, runs Init (startup device reads and clock sync), starts
+// radio. Startup resolves the connection target, creates the screen and App,
+// opens the transport, runs Init (startup device reads and clock sync), starts
 // MQTT and enters the UI loop. Each source file starts with its responsibility;
 // user-facing behavior is documented in README.md beside this file.
 package main
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -36,7 +38,6 @@ func main() {
 	signal.Notify(sigs, syscall.SIGTERM)
 	defer signal.Stop(sigs)
 
-	logStderr(levelInfo, "mssi", "%s", buildInfo())
 	d := newDirs()
 	if err := d.ensure(); err != nil {
 		fatal("state", err)
@@ -61,17 +62,6 @@ func main() {
 		fatal("instance", err)
 	}
 	defer lock.Close()
-	if stoppedPID > 0 {
-		logStderr(levelInfo, "mssi", "stopping running instance pid %d", stoppedPID)
-	}
-
-	logStderr(levelInfo, "link", "connecting to %s", target)
-	rw, err := openTransport(target)
-	if err != nil {
-		fatal("link", err)
-	}
-	link := NewLink(rw)
-	go link.Run()
 
 	scr, err := tcell.NewScreen()
 	if err != nil {
@@ -80,31 +70,78 @@ func main() {
 	if err := scr.Init(); err != nil {
 		fatal("ui", err)
 	}
-	app := NewApp(scr, link, d, cfg)
+	app := NewApp(scr, nil, d, cfg)
 	app.signals = sigs
+	app.startInput()
 	app.logInfo("mssi", "%s", buildInfo())
 	if stoppedPID > 0 {
 		app.logInfo("mssi", "stopping running instance pid %d", stoppedPID)
 	}
 	app.logInfo("link", "connecting to %s", target)
-	app.logInfo("link", "connected") // transport is open; Init reads device state next
-	app.render()                     // show connected before the startup reads begin
-	// Run Init off the main goroutine so SIGTERM during startup closes the
-	// link and aborts promptly; wait for Init to return before cleanup.
+	app.render()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	type transportResult struct {
+		rw  io.ReadWriteCloser
+		err error
+	}
+	connDone := make(chan transportResult, 1)
+	go func() {
+		rw, err := openTransport(ctx, target)
+		connDone <- transportResult{rw: rw, err: err}
+	}()
+	var rw io.ReadWriteCloser
+connectLoop:
+	for {
+		select {
+		case res := <-connDone:
+			if res.err != nil {
+				scr.Fini()
+				fatal("link", res.err)
+			}
+			rw = res.rw
+			break connectLoop
+		case ev, ok := <-app.keys:
+			if !ok || isCtrlQ(ev) {
+				cancel()
+				res := <-connDone
+				if res.rw != nil {
+					_ = res.rw.Close()
+				}
+				scr.Fini()
+				return
+			}
+		case <-sigs:
+			cancel()
+			res := <-connDone
+			if res.rw != nil {
+				_ = res.rw.Close()
+			}
+			scr.Fini()
+			logStderr(levelInfo, "mssi", "stopped by sigterm")
+			return
+		}
+	}
+
+	link := NewLink(rw)
+	app.attachLink(link)
+	go link.Run()
+	app.logInfo("link", "connected")
+	app.render()
+	// Run Init off the main goroutine so startup input can close the link and
+	// abort pending reads promptly; wait for Init to return before cleanup.
 	initDone := make(chan error, 1)
 	go func() { initDone <- app.Init() }()
-	select {
-	case err := <-initDone:
-		if err != nil {
-			scr.Fini()
-			fatal("link", err)
-		}
-	case <-sigs:
-		link.Close()
-		<-initDone
+	if quit, err := app.waitInit(initDone); quit {
 		scr.Fini()
-		logStderr(levelInfo, "mssi", "stopped by sigterm")
+		if app.sigterm {
+			logStderr(levelInfo, "mssi", "stopped by sigterm")
+		}
 		return
+	} else if err != nil {
+		scr.Fini()
+		fatal("link", err)
 	}
 
 	app.StartMQTT()

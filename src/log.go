@@ -32,7 +32,7 @@ func logText(level logLevel, module, message string) string {
 	return string(level) + " " + module + " " + message
 }
 
-// logStderr writes a startup log line to stderr.
+// logStderr writes a log line to stderr.
 func logStderr(level logLevel, module, format string, args ...any) {
 	fmt.Fprintln(os.Stderr, logText(level, module, fmt.Sprintf(format, args...)))
 }

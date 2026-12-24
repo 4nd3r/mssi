@@ -216,6 +216,75 @@ func TestRunExitsOnLinkLoss(t *testing.T) {
 	scr.Fini()
 }
 
+// TestWaitInitCtrlQ: Ctrl+Q during startup closes the link so pending Init
+// reads unblock instead of waiting for their timeout.
+func TestWaitInitCtrlQ(t *testing.T) {
+	host, dev := net.Pipe()
+	t.Cleanup(func() { _ = host.Close(); _ = dev.Close() })
+	link := NewLink(host)
+	go link.Run()
+	app := NewApp(nil, link, dirs{}, newScopeConfig())
+	app.keys = make(chan tcell.Event, 1)
+	app.signals = make(chan os.Signal, 1)
+
+	done := make(chan error, 1)
+	go func() { done <- app.Init() }()
+	buf := make([]byte, 64)
+	if _, err := dev.Read(buf); err != nil {
+		t.Fatal(err)
+	}
+
+	quitCh := make(chan bool, 1)
+	go func() {
+		quit, _ := app.waitInit(done)
+		quitCh <- quit
+	}()
+	app.keys <- tcell.NewEventKey(tcell.KeyCtrlQ, 0, tcell.ModNone)
+	select {
+	case quit := <-quitCh:
+		if !quit {
+			t.Fatal("waitInit did not report quit")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("waitInit blocked on Ctrl+Q")
+	}
+}
+
+// TestWaitInitSignal: SIGTERM during startup also closes the link and aborts
+// Init instead of waiting for read timeouts.
+func TestWaitInitSignal(t *testing.T) {
+	host, dev := net.Pipe()
+	t.Cleanup(func() { _ = host.Close(); _ = dev.Close() })
+	link := NewLink(host)
+	go link.Run()
+	app := NewApp(nil, link, dirs{}, newScopeConfig())
+	app.keys = make(chan tcell.Event, 1)
+	sigs := make(chan os.Signal, 1)
+	app.signals = sigs
+
+	done := make(chan error, 1)
+	go func() { done <- app.Init() }()
+	buf := make([]byte, 64)
+	if _, err := dev.Read(buf); err != nil {
+		t.Fatal(err)
+	}
+
+	quitCh := make(chan bool, 1)
+	go func() {
+		quit, _ := app.waitInit(done)
+		quitCh <- quit
+	}()
+	sigs <- syscall.SIGTERM
+	select {
+	case quit := <-quitCh:
+		if !quit || !app.sigterm {
+			t.Fatalf("quit=%v sigterm=%v, want both true", quit, app.sigterm)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("waitInit blocked on SIGTERM")
+	}
+}
+
 // TestRunExitsOnSigterm: SIGTERM quits through the same path as Ctrl+Q.
 func TestRunExitsOnSigterm(t *testing.T) {
 	scr := tcell.NewSimulationScreen("UTF-8")

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -157,7 +158,13 @@ func TestOpenTransportErrors(t *testing.T) {
 	}
 	addr := ln.Addr().String()
 	ln.Close()
-	if _, err := openTCP(addr); err == nil {
+	if _, err := openTCP(context.Background(), addr); err == nil {
 		t.Error("closed local port must fail")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := openTransport(ctx, "192.168.1.50"); err == nil {
+		t.Error("canceled context must abort transport setup")
 	}
 }

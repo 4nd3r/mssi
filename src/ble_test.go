@@ -124,7 +124,10 @@ func blePropsSignal(path dbus.ObjectPath, iface, field string, value any) *dbus.
 
 func newTestBLETransport(t *testing.T, writeFn func(context.Context, []byte) error) *bleTransport {
 	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
 	b := &bleTransport{
+		ctx:        ctx,
+		cancel:     cancel,
 		signals:    make(chan *dbus.Signal, 16),
 		devicePath: testDevicePath,
 		txPath:     testTXChar,
@@ -170,6 +173,36 @@ func TestBLETransportWrite(t *testing.T) {
 	})
 	if _, err := bad.Write(frame); !errors.Is(err, wantErr) {
 		t.Fatalf("write error = %v, want %v", err, wantErr)
+	}
+}
+
+func TestBLETransportCloseAbortsWrite(t *testing.T) {
+	started := make(chan struct{})
+	b := newTestBLETransport(t, func(ctx context.Context, payload []byte) error {
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	frame, err := companion.FrameEncode(companion.FrameTypeOutgoing, []byte{companion.CmdDeviceQuery})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeDone := make(chan error, 1)
+	go func() {
+		_, err := b.Write(frame)
+		writeDone <- err
+	}()
+	<-started
+	if err := b.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-writeDone:
+		if err == nil {
+			t.Fatal("write succeeded after Close")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Close did not abort in-flight write")
 	}
 }
 

@@ -16,18 +16,63 @@ func (a *App) Stop() {
 	a.stopOnce.Do(func() { close(a.stop) })
 }
 
-func (a *App) Run() error {
-	keys := make(chan tcell.Event, 32)
+// startInput starts the single screen polling goroutine; it is shared by the
+// startup waits and the UI loop so Ctrl+Q is handled from the first frame.
+func (a *App) startInput() {
+	if a.keys != nil {
+		return
+	}
+	a.keys = make(chan tcell.Event, 32)
 	go func() {
 		for {
 			ev := a.scr.PollEvent()
 			if ev == nil {
-				close(keys)
+				close(a.keys)
 				return
 			}
-			keys <- ev
+			a.keys <- ev
 		}
 	}()
+}
+
+func isCtrlQ(ev tcell.Event) bool {
+	e, ok := ev.(*tcell.EventKey)
+	return ok && e.Key() == tcell.KeyCtrlQ
+}
+
+// waitInit waits for Init while watching startup input and signals. Ctrl+Q or
+// SIGTERM closes the link so pending startup reads return promptly.
+func (a *App) waitInit(done <-chan error) (bool, error) {
+	for {
+		select {
+		case err := <-done:
+			return false, err
+		case ev, ok := <-a.keys:
+			if !ok {
+				a.quit = true
+				_ = a.link.Close()
+				<-done
+				return true, nil
+			}
+			if isCtrlQ(ev) {
+				a.quit = true
+				_ = a.link.Close()
+				<-done
+				return true, nil
+			}
+		case <-a.signals:
+			a.sigterm = true
+			a.quit = true
+			_ = a.link.Close()
+			<-done
+			return true, nil
+		}
+	}
+}
+
+func (a *App) Run() error {
+	a.startInput()
+	keys := a.keys
 
 	for !a.quit {
 		select {
@@ -71,6 +116,10 @@ func (a *App) handleEvent(ev tcell.Event) {
 }
 
 func (a *App) handleKey(e *tcell.EventKey) {
+	if isCtrlQ(e) {
+		a.quit = true
+		return
+	}
 	// Convention: Alt + key is for slot selection only; Ctrl+keys are other
 	// controls. Any Alt-modified key is consumed here.
 	if e.Modifiers()&tcell.ModAlt != 0 {
@@ -127,8 +176,6 @@ func (a *App) handleKey(e *tcell.EventKey) {
 		a.cycleScope()
 	case tcell.KeyCtrlE:
 		a.toggleMode()
-	case tcell.KeyCtrlQ:
-		a.quit = true
 	case tcell.KeyUp:
 		a.historyMove(1)
 	case tcell.KeyDown:
