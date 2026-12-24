@@ -157,6 +157,14 @@ func TestInitStartup(t *testing.T) {
 			t.Errorf("startup log missing %q in:\n%s", want, logged)
 		}
 	}
+	for _, gone := range []string{
+		"INFO mesh reading state", "INFO mesh ready", "reading contacts...",
+		"reading channels...", "reading cached messages...",
+	} {
+		if strings.Contains(logged, gone) {
+			t.Errorf("startup reading line was not replaced: %q in:\n%s", gone, logged)
+		}
+	}
 	if boards, copies := strings.Index(logged, "INFO mesh board"), strings.Index(logged, "INFO mesh companion"); boards < 0 || copies < 0 || boards > copies {
 		t.Errorf("board log must precede companion log:\n%s", logged)
 	}

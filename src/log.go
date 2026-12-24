@@ -70,6 +70,36 @@ func (a *App) logDebug(module, format string, args ...any) {
 	a.logf(levelDebug, module, format, args...)
 }
 
+// beginRead shows a startup read in progress in the control slot and renders
+// it immediately; finishRead replaces the same line with the result.
+func (a *App) beginRead(module, what string) *line {
+	l := a.logLine(levelInfo, module, "reading "+what+"...")
+	a.renderStartup()
+	return l
+}
+
+func (a *App) finishRead(l *line, level logLevel, module, format string, args ...any) {
+	message := fmt.Sprintf(format, args...)
+	if l == nil {
+		a.logLine(level, module, message)
+	} else {
+		l.text = logText(level, module, message)
+		l.levelEnd = len(level)
+		l.moduleEnd = len(level) + 1 + len(module)
+		a.dirty = true
+	}
+	a.renderStartup()
+}
+
+// renderStartup paints the screen during Init, before the UI loop owns it.
+func (a *App) renderStartup() {
+	if a.scr == nil {
+		return
+	}
+	a.render()
+	a.dirty = false
+}
+
 // traceCompanionFrame logs every incoming companion frame in DEBUG mode,
 // including response code, direction/name and raw payload hex. Runs on the link
 // goroutine; logging is posted to the UI goroutine.

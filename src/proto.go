@@ -226,13 +226,17 @@ func (a *App) Init() error {
 	}
 	a.logInfo("mesh", "companion %s %s", a.self, strings.ToUpper(a.devKey))
 
+	contactsRead := a.beginRead("mesh", "contacts")
 	contacts, err := a.fetchContacts()
 	if err != nil {
+		a.finishRead(contactsRead, levelError, "mesh", "contacts: %v", err)
 		return err
 	}
 	a.contacts = contacts
-	a.logInfo("mesh", "%s", countText(len(contacts), "contact", "contacts"))
+	a.finishRead(contactsRead, levelInfo, "mesh", "%s",
+		countText(len(contacts), "contact", "contacts"))
 
+	channelsRead := a.beginRead("mesh", "channels")
 	for i := 0; i < maxCh; i++ {
 		res, e := a.link.Request(
 			companion.GetChannelCommand{ChannelIdx: byte(i)}.ToBytes(),
@@ -252,7 +256,8 @@ func (a *App) Init() error {
 		// arrives or when the user opens it with "o", like a DM.
 		a.channels = append(a.channels, chanInfo{Idx: i, Name: ch.Name, PSK: entry.PSK, Hash: entry.Hash})
 	}
-	a.logInfo("mesh", "%s", countText(len(a.channels), "channel", "channels"))
+	a.finishRead(channelsRead, levelInfo, "mesh", "%s",
+		countText(len(a.channels), "channel", "channels"))
 	a.syncClock()
 
 	// Slots listed in the config are opened (and pinned) up front, then the
@@ -816,21 +821,23 @@ func (a *App) nextMessage() (companion.Response, bool, error) {
 // drainSync consumes cached messages on the calling goroutine; used during
 // startup, before the UI loop is running.
 func (a *App) drainSync() {
+	status := a.beginRead("mesh", "cached messages")
 	n := 0
 	for {
 		r, ok, err := a.nextMessage()
 		if err != nil {
-			a.logWarn("mesh", "drain failed after %d cached messages: %v", n, err)
+			a.finishRead(status, levelWarn, "mesh",
+				"drain failed after %d cached messages: %v", n, err)
 			return
 		}
 		if !ok {
 			switch n {
 			case 0:
-				a.logInfo("mesh", "no cached messages")
+				a.finishRead(status, levelInfo, "mesh", "no cached messages")
 			case 1:
-				a.logInfo("mesh", "1 cached message")
+				a.finishRead(status, levelInfo, "mesh", "1 cached message")
 			default:
-				a.logInfo("mesh", "%d cached messages", n)
+				a.finishRead(status, levelInfo, "mesh", "%d cached messages", n)
 			}
 			return
 		}

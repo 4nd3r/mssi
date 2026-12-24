@@ -440,6 +440,10 @@ INFO mesh 3 cached messages
 INFO mqtt connecting to mqtt.example.com
 ```
 
+During startup, each slow read (contacts, channels, cached messages) is shown
+as `INFO mesh reading <what>...` and replaced in place by its result when the
+read completes.
+
 At the end of the mesh init log (after the channels count), `mssi` sends the host
 time to the companion every startup and lets the firmware decide: it accepts it
 when the device clock is behind, and refuses with illegal-arg when the device

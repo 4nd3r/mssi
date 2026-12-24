@@ -31,6 +31,37 @@ func TestLogLine(t *testing.T) {
 	}
 }
 
+func TestStartupReadingLine(t *testing.T) {
+	scr := tcell.NewSimulationScreen("UTF-8")
+	if err := scr.Init(); err != nil {
+		t.Fatal(err)
+	}
+	scr.SetSize(50, 4)
+	app := testApp()
+	app.scr = scr
+	app.cur = 0
+
+	l := app.beginRead("mesh", "contacts")
+	got := app.slots[0].texts()
+	if len(got) != 1 || got[0] != "INFO mesh reading contacts..." {
+		t.Fatalf("reading line = %q", got)
+	}
+	if screen := strings.Join(rows(scr), "\n"); !strings.Contains(screen, "INFO mesh reading contacts...") {
+		t.Fatalf("reading line not rendered:\n%s", screen)
+	}
+
+	app.finishRead(l, levelInfo, "mesh", "3 contacts")
+	got = app.slots[0].texts()
+	if len(got) != 1 || got[0] != "INFO mesh 3 contacts" {
+		t.Fatalf("result line = %q", got)
+	}
+	screen := strings.Join(rows(scr), "\n")
+	if !strings.Contains(screen, "INFO mesh 3 contacts") ||
+		strings.Contains(screen, "reading contacts") {
+		t.Fatalf("result line not rendered in place:\n%s", screen)
+	}
+}
+
 // TestRxFrameDebug: incoming companion frames are logged with code, direction,
 // name, length and raw payload hex in DEBUG mode.
 func TestRxFrameDebug(t *testing.T) {
