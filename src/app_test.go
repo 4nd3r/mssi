@@ -307,6 +307,41 @@ func TestOpenAmbiguousPrefixPrintsList(t *testing.T) {
 	}
 }
 
+func TestPromptTypeLetters(t *testing.T) {
+	app := testApp()
+	app.slots[1].target = &target{kind: channelKind, name: "#test"}
+	app.cur = 1
+	if got := app.prompt(); got != "1 C #test> " {
+		t.Fatalf("channel prompt = %q", got)
+	}
+
+	app.contacts = []contact{
+		{Name: "user", Pub: pub(1), Type: advTypeChat},
+		{Name: "rep", Pub: pub(2), Type: advTypeRepeater},
+		{Name: "room", Pub: pub(3), Type: advTypeRoom},
+		{Name: "sens", Pub: pub(4), Type: advTypeSensor},
+	}
+	for _, tc := range []struct {
+		c      contact
+		letter string
+	}{
+		{app.contacts[0], "U"},
+		{app.contacts[1], "R"},
+		{app.contacts[2], "M"},
+		{app.contacts[3], "S"},
+	} {
+		app.slots[1].target = &target{kind: contactKind, name: tc.c.Name, prefix: tc.c.prefix6()}
+		if got, want := app.prompt(), "1 "+tc.letter+" "+tc.c.Name+"> "; got != want {
+			t.Errorf("%s prompt = %q, want %q", tc.c.Name, got, want)
+		}
+	}
+
+	app.slots[1].target = &target{kind: contactKind, name: "ghost", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	if got := app.prompt(); got != "1 ? ghost> " {
+		t.Fatalf("unknown contact prompt = %q", got)
+	}
+}
+
 func TestPrompt(t *testing.T) {
 	app := testApp()
 	if got := app.prompt(); got != "> " {
@@ -315,13 +350,13 @@ func TestPrompt(t *testing.T) {
 
 	app.slots[2].target = &target{kind: "channel", name: "mesh"}
 	app.cur = 2
-	if got := app.prompt(); got != "2 mesh> " {
+	if got := app.prompt(); got != "2 C mesh> " {
 		t.Fatalf("channel prompt = %q", got)
 	}
 
 	app.slots[3].target = &target{kind: "contact", name: "bob", prefix: [6]byte{0x02, 0x02, 0x02, 0x02, 0x02, 0x02}}
 	app.cur = 3
-	if got := app.prompt(); got != "3 bob> " {
+	if got := app.prompt(); got != "3 ? bob> " {
 		t.Fatalf("contact prompt = %q", got)
 	}
 }

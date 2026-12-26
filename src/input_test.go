@@ -70,14 +70,14 @@ func TestInputCounter(t *testing.T) {
 	app.input = []rune(strings.Repeat("a", 73))
 	app.curPos = len(app.input)
 	app.render()
-	if bar := rows(scr)[2]; !strings.HasPrefix(bar, "1 mesh> "+strings.Repeat("a", 73)+"   ") {
+	if bar := rows(scr)[2]; !strings.HasPrefix(bar, "1 C mesh> "+strings.Repeat("a", 73)+"   ") {
 		t.Fatalf("bar at half budget = %q, want no counter yet", bar)
 	}
 	app.input = []rune(strings.Repeat("a", 74))
 	app.curPos = len(app.input)
 	app.render()
 	bar := rows(scr)[2]
-	if !strings.HasPrefix(bar, "1 mesh> "+strings.Repeat("a", 74)+" 72") || !strings.HasSuffix(bar, "2 #ee") {
+	if !strings.HasPrefix(bar, "1 C mesh> "+strings.Repeat("a", 74)+" 72") || !strings.HasSuffix(bar, "2 #ee") {
 		t.Fatalf("bar = %q, want remaining 72 after cursor and activity/scope right", bar)
 	}
 	x := strings.Index(bar, " 72")
@@ -89,7 +89,7 @@ func TestInputCounter(t *testing.T) {
 	// inserts right after that char, before the rest of the text.
 	app.curPos = 40
 	app.render()
-	wantMid := "1 mesh> " + strings.Repeat("a", 41) + "72" + strings.Repeat("a", 33)
+	wantMid := "1 C mesh> " + strings.Repeat("a", 41) + "72" + strings.Repeat("a", 33)
 	if bar := rows(scr)[2]; !strings.HasPrefix(bar, wantMid) {
 		t.Fatalf("mid-cursor bar = %q, want counter after cursor", bar)
 	}
@@ -107,8 +107,8 @@ func TestInputCounter(t *testing.T) {
 	app.input = nil
 	app.curPos = 0
 	app.render()
-	if bar := rows(scr)[2]; strings.HasPrefix(bar, "1 mesh> ") &&
-		strings.HasPrefix(strings.TrimPrefix(bar, "1 mesh> "), "2 ") {
+	if bar := rows(scr)[2]; strings.HasPrefix(bar, "1 C mesh> ") &&
+		strings.HasPrefix(strings.TrimPrefix(bar, "1 C mesh> "), "2 ") {
 		t.Fatalf("empty input must hide the counter: %q", bar)
 	}
 
@@ -118,7 +118,7 @@ func TestInputCounter(t *testing.T) {
 	app.input = []rune(strings.Repeat("a", 77))
 	app.curPos = len(app.input)
 	app.render()
-	if bar := rows(scr)[2]; !strings.HasPrefix(bar, "3 bob> "+strings.Repeat("a", 77)+" 76") {
+	if bar := rows(scr)[2]; !strings.HasPrefix(bar, "3 ? bob> "+strings.Repeat("a", 77)+" 76") {
 		t.Fatalf("contact bar = %q, want remaining 76", bar)
 	}
 
@@ -150,7 +150,7 @@ func TestInputCounterScrolledMidCursor(t *testing.T) {
 	app.render()
 
 	bar := rows(scr)[2]
-	want := "1 mesh> " + strings.Repeat("a", 10) + "46"
+	want := "1 C mesh> " + strings.Repeat("a", 8) + "46"
 	if bar != want {
 		t.Fatalf("scrolled bar = %q, want %q", bar, want)
 	}

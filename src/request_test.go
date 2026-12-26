@@ -73,15 +73,15 @@ func TestRequestModePrompt(t *testing.T) {
 	app := testApp()
 	app.contacts = []contact{{Name: "rep", Pub: pub(2), Type: advTypeRepeater}}
 	app.openContact(app.contacts[0])
-	if got := app.prompt(); got != "1 rep! " {
+	if got := app.prompt(); got != "1 R rep! " {
 		t.Fatalf("request prompt = %q", got)
 	}
 	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
-	if got := app.prompt(); got != "1 rep# " {
+	if got := app.prompt(); got != "1 R rep# " {
 		t.Fatalf("command prompt = %q", got)
 	}
 	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
-	if got := app.prompt(); got != "1 rep! " {
+	if got := app.prompt(); got != "1 R rep! " {
 		t.Fatalf("back to request prompt = %q", got)
 	}
 }

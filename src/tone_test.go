@@ -167,8 +167,9 @@ func TestActivityBright(t *testing.T) {
 }
 
 // TestPromptTones covers the left prompt and the scope on the right: the slot
-// key and mode symbol ("> ", "# ", "! ") are bright, the title normal, a
-// default scope is dim and an overridden scope ("!") is bright.
+// key and mode symbol ("> ", "# ", "! ") are bright, the type letter is dim,
+// the title is normal, a default scope is dim and an overridden scope ("!") is
+// bright.
 func TestPromptTones(t *testing.T) {
 	scr := tcell.NewSimulationScreen("UTF-8")
 	if err := scr.Init(); err != nil {
@@ -192,15 +193,16 @@ func TestPromptTones(t *testing.T) {
 		}
 	}
 
-	// Default scope: "1 mesh> " + right-aligned "#ee".
+	// Default scope: "1 C mesh> " + right-aligned "#ee".
 	app.render()
-	if bar := rows(scr)[2]; !strings.HasPrefix(bar, "1 mesh> ") || !strings.HasSuffix(bar, "#ee") {
+	if bar := rows(scr)[2]; !strings.HasPrefix(bar, "1 C mesh> ") || !strings.HasSuffix(bar, "#ee") {
 		t.Fatalf("bar = %q", bar)
 	}
 	check(0, false, true, "key")
-	check(2, false, false, "title")
-	check(6, false, true, ">")
-	check(7, false, false, "space after >")
+	check(2, true, false, "type letter")
+	check(4, false, false, "title")
+	check(8, false, true, ">")
+	check(9, false, false, "space after >")
 	check(37, true, false, "default scope")
 	check(39, true, false, "default scope end")
 
@@ -216,8 +218,8 @@ func TestPromptTones(t *testing.T) {
 	}
 }
 
-// TestContactPromptTones: the contact name is the normal title; the slot key and
-// "> " mode symbol are bright.
+// TestContactPromptTones: the contact name is the normal title, the type letter
+// is dim, and the slot key and "> " mode symbol are bright.
 func TestContactPromptTones(t *testing.T) {
 	scr := tcell.NewSimulationScreen("UTF-8")
 	if err := scr.Init(); err != nil {
@@ -226,12 +228,13 @@ func TestContactPromptTones(t *testing.T) {
 	scr.SetSize(40, 3)
 	app := testApp()
 	app.scr = scr
+	app.contacts = []contact{{Name: "bob", Pub: pub(2), Type: advTypeChat}}
 	app.slots[3].target = &target{kind: "contact", name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.cur = 3
 	app.render()
 
-	// "3 bob> "
-	if bar := rows(scr)[2]; !strings.HasPrefix(bar, "3 bob>") {
+	// "3 U bob> "
+	if bar := rows(scr)[2]; !strings.HasPrefix(bar, "3 U bob>") {
 		t.Fatalf("bar = %q", bar)
 	}
 	for _, c := range []struct {
@@ -239,13 +242,17 @@ func TestContactPromptTones(t *testing.T) {
 		bold bool
 	}{
 		{0, true},  // slot key (bright)
-		{2, false}, // name
-		{4, false}, // name end
-		{5, true},  // ">"
+		{2, false}, // type letter (dim)
+		{4, false}, // name
+		{6, false}, // name end
+		{7, true},  // ">"
 	} {
 		if got := attrsAt(scr, c.x, 2)&tcell.AttrBold != 0; got != c.bold {
 			t.Errorf("cell %d: bold = %v, want %v", c.x, got, c.bold)
 		}
+	}
+	if attrsAt(scr, 2, 2)&tcell.AttrDim == 0 {
+		t.Error("type letter must be dim")
 	}
 	if attrsAt(scr, 0, 2)&tcell.AttrBold == 0 {
 		t.Error("slot key must be bright")

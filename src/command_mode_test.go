@@ -42,19 +42,19 @@ func TestCtrlSpaceTogglesMode(t *testing.T) {
 		{Name: "rep", Pub: pub(2), Type: advTypeRepeater},
 	}
 	app.openContact(app.contacts[0]) // room opens in slot 1, focused, in chat mode
-	if got := app.prompt(); got != "1 room> " {
+	if got := app.prompt(); got != "1 M room> " {
 		t.Fatalf("chat prompt = %q", got)
 	}
 	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
-	if got := app.prompt(); got != "1 room! " {
+	if got := app.prompt(); got != "1 M room! " {
 		t.Fatalf("request prompt = %q", got)
 	}
 	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
-	if got := app.prompt(); got != "1 room# " {
+	if got := app.prompt(); got != "1 M room# " {
 		t.Fatalf("command prompt = %q", got)
 	}
 	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
-	if got := app.prompt(); got != "1 room> " {
+	if got := app.prompt(); got != "1 M room> " {
 		t.Fatalf("chat prompt after full cycle = %q", got)
 	}
 

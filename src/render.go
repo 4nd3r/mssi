@@ -230,9 +230,27 @@ func (a *App) drawBar(row, w int) {
 	scr.ShowCursor(cx, row)
 }
 
+// targetTypeLetter returns the listing type letter for a data target: C for
+// channels and the contact type letter for contacts.
+func (a *App) targetTypeLetter(t *target) string {
+	if t == nil {
+		return ""
+	}
+	switch t.kind {
+	case channelKind:
+		return "C"
+	case contactKind:
+		if c, ok := a.contactByPrefix(t.prefix); ok {
+			return c.typeLetter()
+		}
+		return contact{}.typeLetter()
+	}
+	return ""
+}
+
 // promptSegs is the left prompt split into styled runs: the slot key and the
-// "> "/"# " suffix are dim, the title is bright, the scroll offset stays plain.
-// Control is just the suffix.
+// "> "/"# " suffix are bright, the type letter is dim, the title is normal,
+// and the scroll offset stays plain. Control is just the suffix.
 func (a *App) promptSegs() []seg {
 	s := a.slots[a.cur]
 	var out []seg
@@ -243,6 +261,10 @@ func (a *App) promptSegs() []seg {
 	}
 	if a.cur != 0 {
 		add(slotKey(a.cur)+" ", toneLight)
+		if letter := a.targetTypeLetter(s.target); letter != "" {
+			add(letter, toneDark)
+			add(" ", toneNormal)
+		}
 		add(s.title(), toneNormal)
 	}
 	if s.off > 0 {

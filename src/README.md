@@ -340,13 +340,14 @@ The bottom line is the prompt, followed by the input you are typing. A data
 slot's prompt is:
 
 ```
-<key> <title> [-<scroll>] <mode>
+<key> <type> <title> [-<scroll>] <mode>
 ```
 
 | prompt part | meaning |
 |---|---|
 | `<key>` | slot key (`1`, `Q`, …) |
-| `<title>` | channel or contact name (`3 bob`). Contact prompts use the name only; the 12-hex identifier appears in listings and open queries |
+| `<type>` | dim type letter: `C` channel, `U` user, `R` repeater, `M` room, `S` sensor, `?` unknown |
+| `<title>` | channel or contact display name (`1 C #test>`, `3 U bob>`); a missing name falls back to the 12-hex key prefix shown in listings |
 | `[-<scroll>]` | appears only while scrolled up (`-12`) |
 | `<mode>` | `> ` chat, `# ` command, or `! ` request (see Input modes and commands above) |
 

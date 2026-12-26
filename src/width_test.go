@@ -112,7 +112,7 @@ func TestRenderEmojiKeepsArrow(t *testing.T) {
 	for x := 0; x < w; x++ {
 		bar += string(cells[4*w+x].Runes)
 	}
-	if !strings.HasPrefix(bar, "1 Public> ") {
+	if !strings.HasPrefix(bar, "1 C Public> ") {
 		t.Fatalf("bar = %q, want it to start with the prompt", bar)
 	}
 }
@@ -267,7 +267,7 @@ func TestNarrowBarOmitsRightInsteadOfOverwritingInput(t *testing.T) {
 	app.curPos = 3
 	app.render()
 	bar := rows(scr)[2]
-	if !strings.HasPrefix(bar, "1 Public> abc") {
+	if !strings.HasPrefix(bar, "1 C Public> abc") {
 		t.Fatalf("bar = %q, want input visible without right indicator overlap", bar)
 	}
 	if strings.Contains(bar, "#tartu") {

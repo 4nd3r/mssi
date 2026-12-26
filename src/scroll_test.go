@@ -58,13 +58,13 @@ func TestScrollBackAndForth(t *testing.T) {
 	if r[0] != "l4" || r[4] != "l8" {
 		t.Fatalf("after scrolling one line rows are %q..%q, want l4..l8", r[0], r[4])
 	}
-	if !strings.HasPrefix(r[5], "1 Public -1>") {
+	if !strings.HasPrefix(r[5], "1 C Public -1>") {
 		t.Fatalf("bar = %q, want the -1 indicator after the slot name", r[5])
 	}
 
 	app.scrollCur(-1)
 	app.render()
-	if r := rows(scr); r[4] != "l9" || !strings.HasPrefix(r[5], "1 Public>") {
+	if r := rows(scr); r[4] != "l9" || !strings.HasPrefix(r[5], "1 C Public>") {
 		t.Fatalf("scrolling back should return to live: bottom %q bar %q", r[4], r[5])
 	}
 }
@@ -131,14 +131,14 @@ func TestScrollIndicator(t *testing.T) {
 	app.slots[2].off = 3
 	app.render()
 	bar := rows(scr)[5]
-	if !strings.HasPrefix(bar, "2 mesh -3> ") || !strings.HasSuffix(bar, "1") {
+	if !strings.HasPrefix(bar, "2 C mesh -3> ") || !strings.HasSuffix(bar, "1") {
 		t.Fatalf("bar = %q, want scroll after the name and activity on the right", bar)
 	}
 
 	app.slots[2].off = 0
 	app.render()
 	bar = rows(scr)[5]
-	if !strings.HasPrefix(bar, "2 mesh> ") || !strings.HasSuffix(bar, "1") || strings.Contains(bar, "-3") {
+	if !strings.HasPrefix(bar, "2 C mesh> ") || !strings.HasSuffix(bar, "1") || strings.Contains(bar, "-3") {
 		t.Fatalf("bar = %q, want no scroll indicator at live", bar)
 	}
 }

@@ -434,7 +434,7 @@ func TestPromptContactPath(t *testing.T) {
 
 	app.slots[1].target = &target{kind: "contact", name: "far", prefix: [6]byte{4, 4, 4, 4, 4, 4}}
 	app.render()
-	if bar := rows(scr)[2]; !strings.HasPrefix(bar, "1 far>") || !strings.HasSuffix(bar, "FLOOD") {
+	if bar := rows(scr)[2]; !strings.HasPrefix(bar, "1 ? far>") || !strings.HasSuffix(bar, "FLOOD") {
 		t.Fatalf("bar = %q, want FLOOD for an unknown path", bar)
 	}
 }
@@ -458,7 +458,7 @@ func TestPromptScopeRightSide(t *testing.T) {
 	app.render()
 
 	bar := rows(scr)[2]
-	if !strings.HasPrefix(bar, "2 KVLT -2> ") || !strings.HasSuffix(bar, "3 #tartu") {
+	if !strings.HasPrefix(bar, "2 C KVLT -2> ") || !strings.HasSuffix(bar, "3 #tartu") {
 		t.Fatalf("bar = %q, want activity then the scope rightmost", bar)
 	}
 }
