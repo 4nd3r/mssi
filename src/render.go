@@ -506,11 +506,11 @@ func lineClusters(l *line) []cluster {
 			mark{0, l.levelEnd, toneLight},
 			mark{l.levelEnd + 1, l.moduleEnd, toneDark})
 	}
-	if l.listRow && l.idEnd > l.idStart && len(l.text) >= l.idEnd {
-		// "<letter> <identifier> <name>" with right-aligned tail: the
-		// identifier is dim; the type letter and name stay normal (meta draws
-		// dim itself, with F and the slot key bright).
-		marks = append(marks, mark{l.idStart, l.idEnd, toneDark})
+	if l.listRow && l.typeEnd > l.typeStart && len(l.text) >= l.typeEnd {
+		// "<key> <type> <name>" with right-aligned tail: only the type letter
+		// is dim; key, name and meta stay normal (meta draws F and slot key
+		// bright).
+		marks = append(marks, mark{l.typeStart, l.typeEnd, toneDark})
 	}
 	dimAll := l.unconfirmed()
 	var cs []cluster

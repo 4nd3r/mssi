@@ -113,10 +113,10 @@ func TestListCommand(t *testing.T) {
 
 	want := []string{
 		"> l",
-		"? 010101010101 alice",
-		"? 040404040404 amy",
-		"? 020202020202 bob",
-		"? 030303030303 zoe",
+		"010101010101 ? alice",
+		"040404040404 ? amy",
+		"020202020202 ? bob",
+		"030303030303 ? zoe",
 	}
 	got := app.slots[0].texts()
 	if len(got) != len(want) {
@@ -150,7 +150,7 @@ func TestListCommandNoFavourites(t *testing.T) {
 	}
 	app.command("l")
 
-	want := []string{"> l", "? 010101010101 alice", "? 020202020202 bob"}
+	want := []string{"> l", "010101010101 ? alice", "020202020202 ? bob"}
 	got := app.slots[0].texts()
 	if len(got) != len(want) {
 		t.Fatalf("got %q, want %q", got, want)
@@ -170,7 +170,7 @@ func TestListCommandOnlyFavourites(t *testing.T) {
 	}
 	app.command("l")
 
-	want := []string{"> l", "? 010101010101 alice", "? 020202020202 bob"}
+	want := []string{"> l", "010101010101 ? alice", "020202020202 ? bob"}
 	got := app.slots[0].texts()
 	if len(got) != len(want) {
 		t.Fatalf("got %q, want %q", got, want)
@@ -193,7 +193,7 @@ func TestListDedupes(t *testing.T) {
 	}
 	app.command("l")
 
-	want := []string{"> l", "? 010101010101 alice", "? 020202020202 bob"}
+	want := []string{"> l", "010101010101 ? alice", "020202020202 ? bob"}
 	got := app.slots[0].texts()
 	if len(got) != len(want) {
 		t.Fatalf("got %q, want %q", got, want)
@@ -296,7 +296,7 @@ func TestOpenAmbiguousPrefixPrintsList(t *testing.T) {
 		}
 	}
 	got := app.slots[0].texts()
-	want := []string{"> o 0", "? 010101010101 alice", "? 020202020202 bob"}
+	want := []string{"> o 0", "010101010101 ? alice", "020202020202 ? bob"}
 	if len(got) != len(want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
@@ -378,12 +378,12 @@ func TestListContactsColumns(t *testing.T) {
 
 	want := []string{
 		"> l",
-		"U 020202020202 bob",
-		"U 030303030303 chat",
-		"R 525252525252 ES5TV-R1",
-		"U 060606060606 near",
-		"M 040404040404 room",
-		"S 050505050505 sens",
+		"020202020202 U bob",
+		"030303030303 U chat",
+		"525252525252 R ES5TV-R1",
+		"060606060606 U near",
+		"040404040404 M room",
+		"050505050505 S sens",
 	}
 	wantMeta := []string{"", "FLOOD", "AA,BB", "72BBA4,63AE1C,25A6B4", "0HOP", "FLOOD", "FLOOD"}
 	got := app.slots[0].texts()
@@ -412,10 +412,10 @@ func TestListSortIgnoresLeadingSymbols(t *testing.T) {
 
 	want := []string{
 		"> l",
-		"? 030303030303 alpha",
-		"? 010101010101 🦫Bebra kurvis",
-		"? 020202020202 🪐k/observer",
-		"? 040404040404 zed",
+		"030303030303 ? alpha",
+		"010101010101 ? 🦫Bebra kurvis",
+		"020202020202 ? 🪐k/observer",
+		"040404040404 ? zed",
 	}
 	got := app.slots[0].texts()
 	if strings.Join(got, "|") != strings.Join(want, "|") {
@@ -434,8 +434,8 @@ func TestListContactsNameCap(t *testing.T) {
 
 	want := []string{
 		"> l",
-		"? 010101010101 " + long[:maxContactName-1] + "…",
-		"? 020202020202 bob",
+		"010101010101 ? " + long[:maxContactName-1] + "…",
+		"020202020202 ? bob",
 	}
 	got := app.slots[0].texts()
 	if len(got) != len(want) {
@@ -454,7 +454,7 @@ func TestPubkeyPrefixUppercase(t *testing.T) {
 
 	app.command("l")
 	got := app.slots[0].texts()
-	if len(got) != 2 || got[1] != "? ABABABABABAB carol" {
+	if len(got) != 2 || got[1] != "ABABABABABAB ? carol" {
 		t.Fatalf("listing = %q, want ABABABABABAB carol", got)
 	}
 
@@ -545,11 +545,11 @@ func TestListSlotsCommand(t *testing.T) {
 	got := app.slots[0].texts()
 	want := []string{
 		"> o",
-		"C " + id + " Public",
-		"C " + id + " mesh",
-		"? 020202020202 bob",
-		"C " + id + " KVLT",
-		"? 030303030303 carol",
+		id + " C Public",
+		id + " C mesh",
+		"020202020202 ? bob",
+		id + " C KVLT",
+		"030303030303 ? carol",
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("slots = %q, want %q", got, want)
@@ -567,11 +567,11 @@ func TestListSlotsCommand(t *testing.T) {
 	lines := app.slots[0].lines
 	got = app.slots[0].texts()
 	lWant := []string{
-		"? 020202020202 bob",
-		"? 030303030303 carol",
-		"C " + id + " KVLT",
-		"C " + id + " mesh",
-		"C " + id + " Public",
+		"020202020202 ? bob",
+		"030303030303 ? carol",
+		id + " C KVLT",
+		id + " C mesh",
+		id + " C Public",
 	}
 	tail := got[len(got)-len(lWant):]
 	if strings.Join(tail, "|") != strings.Join(lWant, "|") {
@@ -753,7 +753,7 @@ func TestOpenUnionMatchesPrintList(t *testing.T) {
 		}
 	}
 	got := app.slots[0].texts()
-	want := []string{"> l 22", "? 222222222222 bob", "? 090909090909 relay 22"}
+	want := []string{"> l 22", "222222222222 ? bob", "090909090909 ? relay 22"}
 	if len(got) != len(want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
@@ -768,7 +768,7 @@ func TestListSpacedQueryTypeLetter(t *testing.T) {
 	app := listTestApp()
 	app.command("l mesh")
 	got := app.slots[0].texts()
-	want := []string{"> l mesh", "C 53ECD5293AB6 mesh"}
+	want := []string{"> l mesh", "53ECD5293AB6 C mesh"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("l mesh = %q, want %q", got, want)
 	}
@@ -889,7 +889,7 @@ func TestCommandEcho(t *testing.T) {
 	app.command("l")
 	app.command("o")
 	got := app.slots[0].texts()
-	want := []string{"> l", "? 010101010101 alice", "> o"}
+	want := []string{"> l", "010101010101 ? alice", "> o"}
 	if len(got) != len(want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}

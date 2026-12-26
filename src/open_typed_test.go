@@ -25,13 +25,13 @@ func TestListCommandMixed(t *testing.T) {
 	app.command("l")
 	want := []string{
 		"> l",
-		"U 010101010101 alice",
-		"C 53ECD5293AB6 mesh",
-		"C 3DBA564B8BB3 Public",
-		"R 020202020202 rep",
-		"M 030303030303 room",
-		"S 040404040404 sens",
-		"C 7C06F5AC6C33 #tartu",
+		"010101010101 U alice",
+		"53ECD5293AB6 C mesh",
+		"3DBA564B8BB3 C Public",
+		"020202020202 R rep",
+		"030303030303 M room",
+		"040404040404 S sens",
+		"7C06F5AC6C33 C #tartu",
 	}
 	got := app.slots[0].texts()
 	if len(got) != len(want) {
@@ -98,22 +98,22 @@ func TestNaturalSort(t *testing.T) {
 	got := app.slots[0].texts()
 	want := []string{
 		"> l",
-		"U 010101010101 xenos_heltec",
-		"R 020202020202 Ylenurme Base",
-		"U 030303030303 Zeno",
-		"R 040404040404 zentek home repeater",
-		"R 050505050505 Zentek Sea Link 1",
-		"R 090909090909 Zentek Sea Link 2",
-		"R 0A0A0A0A0A0A Zentek Sea Link 3",
-		"R 0B0B0B0B0B0B Zentek Sea Link 4",
-		"R 0C0C0C0C0C0C Zentek Sea Link 5",
-		"R 0D0D0D0D0D0D Zentek Sea link 6",
-		"R 0E0E0E0E0E0E Zentek Sea Link 7",
-		"R 0F0F0F0F0F0F Zentek Sea Link 8",
-		"R 101010101010 Zentek Sea Link 9",
-		"R 060606060606 Zentek Sea Link 10",
-		"R 070707070707 Zentek Sea Link 11",
-		"R 080808080808 Zentek Sea Link 12",
+		"010101010101 U xenos_heltec",
+		"020202020202 R Ylenurme Base",
+		"030303030303 U Zeno",
+		"040404040404 R zentek home repeater",
+		"050505050505 R Zentek Sea Link 1",
+		"090909090909 R Zentek Sea Link 2",
+		"0A0A0A0A0A0A R Zentek Sea Link 3",
+		"0B0B0B0B0B0B R Zentek Sea Link 4",
+		"0C0C0C0C0C0C R Zentek Sea Link 5",
+		"0D0D0D0D0D0D R Zentek Sea link 6",
+		"0E0E0E0E0E0E R Zentek Sea Link 7",
+		"0F0F0F0F0F0F R Zentek Sea Link 8",
+		"101010101010 R Zentek Sea Link 9",
+		"060606060606 R Zentek Sea Link 10",
+		"070707070707 R Zentek Sea Link 11",
+		"080808080808 R Zentek Sea Link 12",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %q, want %q", got, want)

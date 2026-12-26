@@ -366,15 +366,16 @@ func matchEntries(es []listEntry, query string) []listEntry {
 }
 
 // printList prints listing rows shared by "l" and "o": left columns
-// "<type> <identifier> <name>", with a right-aligned tail like message meta:
-// dim MANUAL, dim out-path, bright F for a favourite contact, and rightmost
-// the bright slot key when open. Names are capped at maxContactName.
+// "<key> <type> <name>", with a right-aligned tail like message meta: dim
+// MANUAL, dim out-path, bright F for a favourite contact, and rightmost the
+// bright slot key when open. Names are capped at maxContactName.
 func (a *App) printList(es []listEntry) {
 	for _, e := range es {
-		line := e.letter + " "
-		idStart := len(line)
-		line += e.prefix + " " + truncateWidth(e.name, maxContactName)
-		idEnd := idStart + len(e.prefix)
+		line := e.prefix + " "
+		typeStart := len(line)
+		line += e.letter + " "
+		typeEnd := typeStart + len(e.letter)
+		line += truncateWidth(e.name, maxContactName)
 		var tail []string
 		var bright [][2]int
 		metaLen := 0
@@ -404,8 +405,8 @@ func (a *App) printList(es []listEntry) {
 		l := a.control(line)
 		oldRows := a.lineRows(l)
 		l.listRow = true
-		l.idStart = idStart
-		l.idEnd = idEnd
+		l.typeStart = typeStart
+		l.typeEnd = typeEnd
 		l.listMeta = strings.Join(tail, " ")
 		l.listBright = bright
 		a.adjustScrolledLineFor(a.slots[0].source, l, oldRows)

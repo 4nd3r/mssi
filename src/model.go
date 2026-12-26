@@ -59,13 +59,13 @@ type line struct {
 	logLine   bool
 	levelEnd  int // byte offset just past the level
 	moduleEnd int // byte offset just past the module
-	// listRow marks a channel/contact listing row: the identifier is dim
-	// (idStart/idEnd are its byte range) and listMeta is the right-aligned tail
-	// (MANUAL, out-path, F, slot key); listBright holds byte ranges inside
-	// listMeta drawn bright (F and slot key).
+	// listRow marks a channel/contact listing row: only the type letter is dim
+	// (typeStart/typeEnd); listMeta is the right-aligned tail (MANUAL,
+	// out-path, F, slot key); listBright holds byte ranges inside listMeta
+	// drawn bright (F and slot key).
 	listRow    bool
-	idStart    int
-	idEnd      int
+	typeStart  int
+	typeEnd    int
 	listMeta   string
 	listBright [][2]int
 }

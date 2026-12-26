@@ -483,8 +483,8 @@ func TestCommandEchoPromptDim(t *testing.T) {
 	}
 }
 
-// TestListRowTones: in a listing row the identifier and the out-path are dim;
-// the type letter and the name stay normal.
+// TestListRowTones: in a listing row only the type letter is dim; the key
+// prefix, name and out-path remain normal.
 func TestListRowTones(t *testing.T) {
 	scr := tcell.NewSimulationScreen("UTF-8")
 	if err := scr.Init(); err != nil {
@@ -502,9 +502,9 @@ func TestListRowTones(t *testing.T) {
 	app.render()
 
 	lines := rows(scr)
-	if !strings.HasPrefix(lines[1], "U 020202020202 bob") ||
+	if !strings.HasPrefix(lines[1], "020202020202 U bob") ||
 		!strings.HasSuffix(lines[1], "AA,BB") || textWidth(lines[1]) != 40 ||
-		lines[2] != "C 3DBA564B8BB3 Public" {
+		lines[2] != "3DBA564B8BB3 C Public" {
 		t.Fatalf("listing rows = %q", lines)
 	}
 	for _, c := range []struct {
@@ -512,15 +512,15 @@ func TestListRowTones(t *testing.T) {
 		dim, bold bool
 		what      string
 	}{
-		{1, 0, false, false, "type letter"},
-		{1, 2, true, false, "identifier start"},
-		{1, 13, true, false, "identifier end"},
+		{1, 0, false, false, "key start"},
+		{1, 11, false, false, "key end"},
+		{1, 13, true, false, "type letter"},
 		{1, 15, false, false, "name"},
 		{1, 35, true, false, "right meta path start"},
 		{1, 39, true, false, "right meta path end"},
-		{2, 0, false, false, "channel letter"},
-		{2, 2, true, false, "channel identifier"},
-		{2, 13, true, false, "channel identifier end"},
+		{2, 0, false, false, "channel key start"},
+		{2, 11, false, false, "channel key end"},
+		{2, 13, true, false, "channel type letter"},
 		{2, 15, false, false, "channel name"},
 	} {
 		attrs := attrsAt(scr, c.x, c.y)
@@ -550,7 +550,7 @@ func TestManualMarkerDimmed(t *testing.T) {
 	app.command("l")
 	app.render()
 
-	want := "C 53ECD5293AB6 mesh" + strings.Repeat(" ", 40-19-6) + "MANUAL"
+	want := "53ECD5293AB6 C mesh" + strings.Repeat(" ", 40-19-6) + "MANUAL"
 	if got := rows(scr)[1]; got != want {
 		t.Fatalf("row = %q, want %q", got, want)
 	}
@@ -558,7 +558,8 @@ func TestManualMarkerDimmed(t *testing.T) {
 		x   int
 		dim bool
 	}{
-		{0, false},  // type letter
+		{0, false},  // key
+		{13, true},  // type letter
 		{15, false}, // name
 		{34, true},  // M (right-aligned)
 		{35, true},  // A
@@ -614,7 +615,7 @@ func TestListFavoriteTones(t *testing.T) {
 }
 
 // TestListSlotsTones: "o" uses the "l" row columns with a bright slot key
-// prefix; the identifier is dim and the type letter/name normal.
+// prefix; the key prefix and name are normal and only the type letter is dim.
 func TestListSlotsTones(t *testing.T) {
 	scr := tcell.NewSimulationScreen("UTF-8")
 	if err := scr.Init(); err != nil {
@@ -630,7 +631,7 @@ func TestListSlotsTones(t *testing.T) {
 	app.render()
 
 	id := channelID(app.channels[0])
-	left := "C " + id + " Public"
+	left := id + " C Public"
 	want := left + strings.Repeat(" ", 40-textWidth(left)-1) + "1"
 	if got := rows(scr)[1]; got != want {
 		t.Fatalf("slot row = %q, want %q", got, want)
@@ -640,10 +641,10 @@ func TestListSlotsTones(t *testing.T) {
 		dim, bold bool
 		what      string
 	}{
-		{0, false, false, "channel letter"},
-		{2, true, false, "identifier"},
-		{2 + len(id) - 1, true, false, "identifier end"},
-		{2 + len(id) + 1, false, false, "name"},
+		{0, false, false, "channel key start"},
+		{len(id) - 1, false, false, "channel key end"},
+		{len(id) + 1, true, false, "type letter"},
+		{len(id) + 3, false, false, "name"},
 		{39, false, true, "slot key (rightmost)"},
 	} {
 		attrs := attrsAt(scr, c.x, 1)

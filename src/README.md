@@ -138,7 +138,7 @@ requires one match. `nc` and `nr`/`nu`/`nm`/`ns` reject names over 31 bytes and
 
 | row part | meaning |
 |---|---|
-| `<type> <identifier> <name>` | left columns: row marker, 12-hex identifier, display name |
+| `<key> <type> <name>` | left columns: 12-hex key prefix, dim type letter, display name |
 | `MANUAL` | dim tail marker: configured in `manual` |
 | path | dim tail: `FLOOD` when unknown, `0HOP`, or comma-separated hop prefixes |
 | `F` | bright tail marker: favourite contact |

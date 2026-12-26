@@ -668,12 +668,12 @@ func TestSmoke(t *testing.T) {
 		{"1 C mesh>", left, true},
 		{"2 C Public>", reopened, true},
 		{"hello", hist, true},
-		{"C  " + pubID, lall, true},
-		{"C  " + meshID + "  mesh  MANUAL", lall, true},
-		{"U  010101010101  alice", lall, true},
-		{"U  020202020202  bob  AABB,CCDD  F", lall, true},
-		{"U  030303030303  near  0HOP", lall, true},
-		{"R  090909090909  rpt", lall, true},
+		{pubID + " C", lall, true},
+		{meshID + " C mesh MANUAL", lall, true},
+		{"010101010101 U alice", lall, true},
+		{"020202020202 U bob AABB,CCDD F", lall, true},
+		{"030303030303 U near 0HOP", lall, true},
+		{"090909090909 R rpt", lall, true},
 		{"> l", lall, true},
 		{"3 U bob>", bob, true},
 		{"AABB,CCDD", bob, true},
@@ -686,9 +686,9 @@ func TestSmoke(t *testing.T) {
 		{"batt_mv 4100", status, true},
 		{"!telemetry", telemetry, true},
 		{"channel1 voltage 4.1", telemetry, true},
-		{"C " + meshID + " mesh MANUAL 1", slots, true},
-		{"C " + pubID + " Public 2", slots, true},
-		{"U 020202020202 bob AABB,CCDD F 3", slots, true},
+		{meshID + " C mesh MANUAL 1", slots, true},
+		{pubID + " C Public 2", slots, true},
+		{"020202020202 U bob AABB,CCDD F 3", slots, true},
 		{"> o", slots, true},
 		{"> ", closed, true},
 		{"> zzz", strict, true},
@@ -720,8 +720,8 @@ func TestSmoke(t *testing.T) {
 	}
 
 	lallTxt := smokeNoSpace(smokeStrip(lall))
-	ib := strings.Index(lallTxt, "020202020202bob")
-	ia := strings.Index(lallTxt, "010101010101alice")
+	ib := strings.Index(lallTxt, "020202020202Ubob")
+	ia := strings.Index(lallTxt, "010101010101Ualice")
 	orderOk := ib >= 0 && ia >= 0 && ia < ib
 	if orderOk {
 		t.Log("PASS contacts sorted by name")

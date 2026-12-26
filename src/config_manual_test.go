@@ -103,10 +103,10 @@ func TestListingShowsManual(t *testing.T) {
 		}
 	}
 	joined := strings.Join(metas, "\n")
-	if !strings.Contains(joined, "C 53ECD5293AB6 mesh|MANUAL") {
+	if !strings.Contains(joined, "53ECD5293AB6 C mesh|MANUAL") {
 		t.Fatalf("manual channel has no MANUAL marker: %q", joined)
 	}
-	if !strings.Contains(joined, "U 010101010101 alice|MANUAL FLOOD") {
+	if !strings.Contains(joined, "010101010101 U alice|MANUAL FLOOD") {
 		t.Fatalf("manual contact has no MANUAL marker: %q", joined)
 	}
 	if strings.Contains(joined, "Public|MANUAL") || strings.Contains(joined, "Public|FLOOD") {
