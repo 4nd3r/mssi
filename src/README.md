@@ -169,8 +169,8 @@ arguments as typed (`l` -> `HH:MM:SS me !login`, `l secret` ->
 Replies arrive asynchronously as companion pushes and use the same line layout.
 A late reply opens the contact's slot and flags it as activity; manual contacts
 stay in the background source and show the reply when opened explicitly.
-Malformed payloads fall back to a raw uppercase hex line. `!info` (`i`) is local
-and sends nothing to the companion.
+Malformed payloads fall back to a raw uppercase hex line. `!help` (`h`) is
+local and sends nothing to the companion.
 
 | verb | full name | action | decoded reply |
 |---|---|---|---|
@@ -178,21 +178,21 @@ and sends nothing to the companion.
 | `x` | `logout` | log out | `logout OK` |
 | `s` | `status` | fetch repeater/room stats | `name value` lines in firmware field order |
 | `t` | `telemetry` | fetch Cayenne-LPP telemetry | sorted `channelN type value` lines (LPP order is not deterministic) |
-| `a` | `acl` | fetch repeater ACL (admin) | sorted `<prefix> <role>[ alerts_lo/hi]` |
-| `i` | `info` | show locally stored contact fields | `field value` lines: public_key, type, flags, favourite, manual, path, path_len, last_advert, lat, lon, last_mod. Timestamps are `YYYY-MM-DD HH:MM:SS` local time, or `never` for 0 |
+| `a` | `acl` | fetch repeater ACL (admin only) | sorted `<prefix> <role>[ alerts_lo/hi]` |
 | `n` | `neighbours` | fetch neighbours list with optional 0-based `[offset]` (default 0) | `total N`, then `<index> <name or prefix> <snr>dB` rows in server order; numbering starts at the requested offset, prefixes resolved from contacts when known |
 | `r` | `regions` | fetch region names | sorted region names, one per line |
 | `o` | `owner` | fetch owner info | owner text lines, split on newlines and order preserved |
 | `c` | `clock` | fetch clock | time as `YYYY-MM-DD HH:MM:SS` local time, or `never` for 0 |
 | `m` | `mma` | fetch min/max/avg for optional `[from_secs] [to_secs]`, defaulting to 3600 and 0 seconds ago | sorted `channelN type min=.. max=.. avg=..` rows; the `simple_sensor` example reports only channel 1 battery voltage, so normally one row |
-| `d` | `discover` | path discovery only, never applies it | `received via <path>`, `replied via <path>` |
 | `p` | `path` | explicit contact path control | `path set from <old> to <new>` |
+| `h` | `help` | show request-mode commands | command list, one per line |
 
 #### Path commands
 
 | command | effect |
 |---|---|
-| `p` | discover the path and apply the received-via path to the contact |
+| `p` | print path subcommand usage locally |
+| `p d` | discover the path and apply the received-via path to the contact |
 | `p r` | reset the contact path to flood |
 | `p a` | apply the cached advert path to the contact |
 | `p 0` | set a known zero-hop direct path |
@@ -201,8 +201,7 @@ and sends nothing to the companion.
 Setting a path re-reads the contact (`GetContactByKey`) and writes it back
 (`CMD_ADD_UPDATE_CONTACT`) so other fields are preserved. Changes print
 `path set from <old> to <new>`; no line is written when the state is unchanged.
-Firmware path updates (`PUSH_CODE_PATH_UPDATED`) print the same way. `!discover`
-(`d`) remains informative only.
+Firmware path updates (`PUSH_CODE_PATH_UPDATED`) print the same way.
 
 Path handling is explicit: `mssi` never retries sends or resets paths
 automatically. Anon requests (`owner`, `regions`, `clock`) need a direct contact
@@ -389,9 +388,9 @@ and carries what is known; chat meta is always drawn dim. Our own channel chat
 lines stay dimmed as a whole until a repeat or MQTT observer confirms the send;
 our own plain DM chat lines (companion/user and room server) stay dimmed until
 the ACK arrives. Request-mode echoes that expect a reply stay dimmed until a
-matching reply arrives. CLI commands, local/no-air requests (`!info`,
-`!logout`, local `!path` forms) and refused requests have no `confirm` list and
-are never dimmed.
+matching reply arrives. CLI commands, local/no-air requests (`!help`, `!logout`,
+local `!path` forms) and refused requests have no `confirm` list and are never
+dimmed.
 
 Messages are sent once. `mssi` never retries a send automatically. To retry,
 recall the text with `up` and submit again. Submitting the same text to the

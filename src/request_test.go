@@ -380,8 +380,8 @@ func TestRequestRepliesConfirmEchoes(t *testing.T) {
 	checkReplied(owner, "owner")
 
 	// Path discovery reply by contact prefix.
-	discover := send("d", "discover")
-	checkPending(discover, "discover")
+	discover := send("p d", "path discover")
+	checkPending(discover, "path discover")
 	app.handlePush(companion.Response{
 		Code: companion.PushPathDiscoveryResponse,
 		Data: companion.PushPathDiscoveryResp{
@@ -390,7 +390,7 @@ func TestRequestRepliesConfirmEchoes(t *testing.T) {
 			InPathLen:    meshcore.MakePathLen(1, 0),
 		},
 	})
-	checkReplied(discover, "discover")
+	checkReplied(discover, "path discover")
 }
 
 // fakeErrorCompanion answers every command with RESP_ERR.
@@ -453,7 +453,7 @@ func TestFailedRequestClearsPendingConfirmation(t *testing.T) {
 	}
 
 	status := run("s")
-	for _, verb := range []string{"l", "t", "a", "n", "m", "r", "o", "c", "d", "p"} {
+	for _, verb := range []string{"l", "t", "a", "n", "m", "r", "o", "c", "p d"} {
 		run(verb)
 	}
 	if len(app.pendingReplies) != 0 {
@@ -541,9 +541,10 @@ func TestLocalRequestsNotConfirmable(t *testing.T) {
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 
-	app.runRequest(1, "i")
+	app.slots[1].lines = nil
+	app.runRequest(1, "h")
 	if l := app.slots[1].lines[0]; len(l.msg.Confirm) != 0 || l.unconfirmed() {
-		t.Fatalf("!info must not carry confirm: %+v", l.msg)
+		t.Fatalf("!help must not carry confirm: %+v", l.msg)
 	}
 
 	app.slots[1].lines = nil
@@ -785,49 +786,48 @@ func TestAnonFloodDoesNotClearPath(t *testing.T) {
 	}
 }
 
-// TestInfoRequest: !info (i) prints the locally stored contact fields.
-func TestInfoRequest(t *testing.T) {
+// TestRequestHelp: h and help print the request command list locally in the
+// slot, echo as canonical !help, and are never pending confirmation.
+func TestRequestHelp(t *testing.T) {
 	app := testApp()
 	app.self = "me"
-	c := contact{
-		Name: "bob", Pub: pub(0xab), Type: advTypeRepeater,
-		Flags:        contactFlagFavourite,
-		OutPathKnown: true, OutPathLen: meshcore.MakePathLen(2, 1),
-		OutPath:    []byte{0xde, 0xad},
-		LastAdvert: 1700000000, Latitude: 59437000, Longitude: 24753000,
-		LastModified: 1700000100,
-	}
-	app.contacts = []contact{c}
-	app.manualDMs = map[[32]byte]bool{c.Pub: true}
-	prefix := c.prefix6()
-	app.slots[1].target = &target{kind: dmKind, name: "bob", prefix: prefix}
+	app.contacts = []contact{{Name: "rpt", Pub: pub(2), Type: advTypeRepeater}}
+	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 
-	app.input = []rune("i")
-	app.curPos = 1
-	app.submit()
-	texts := app.slots[1].texts()
-	want := []string{
-		" me !info",
-		" bob public_key " + strings.Repeat("AB", 32),
-		" bob type R (2)",
-		" bob flags 1",
-		" bob favourite yes",
-		" bob manual yes",
-		" bob path DEAD",
-		" bob path_len 65",
-		" bob last_advert " + fmtUnix(1700000000),
-		" bob lat 59.437000",
-		" bob lon 24.753000",
-		" bob last_mod " + fmtUnix(1700000100),
-	}
-	if len(texts) != len(want) {
-		t.Fatalf("info lines = %q, want %q", texts, want)
-	}
-	for i := range want {
-		if !strings.HasSuffix(texts[i], want[i]) {
-			t.Errorf("line %d = %q, want suffix %q", i, texts[i], want[i])
+	for _, verb := range []string{"h", "help"} {
+		app.slots[1].lines = nil
+		app.input = []rune(verb)
+		app.curPos = len(app.input)
+		app.submit()
+		got := app.slots[1].texts()
+		if len(got) != 1+len(requestHelpLines) {
+			t.Fatalf("%s: lines = %d, want %d: %q", verb, len(got), 1+len(requestHelpLines), got)
+		}
+		echo := app.slots[1].lines[0]
+		if !strings.HasSuffix(got[0], " me !help") {
+			t.Fatalf("%s: echo = %q, want canonical !help", verb, got[0])
+		}
+		if echo.msg == nil || len(echo.msg.Confirm) != 0 || echo.unconfirmed() {
+			t.Fatalf("%s: help echo must not carry confirm: %+v", verb, echo.msg)
+		}
+		for i, want := range []string{
+			"l   !login [password]",
+			"x   !logout",
+			"s   !status",
+			"t   !telemetry",
+			"a   !acl",
+			"n   !neighbours [offset]",
+			"r   !regions",
+			"o   !owner",
+			"c   !clock",
+			"m   !mma [from] [to]",
+			"p   !path [(r)eset|(a)dvert|(0)hop|(d)iscover|path]",
+		} {
+			if !strings.HasSuffix(got[i+1], " rpt "+want) {
+				t.Errorf("%s line %d = %q, want suffix %q", verb, i+1, got[i+1], " rpt "+want)
+			}
 		}
 	}
 }
@@ -899,6 +899,9 @@ func TestPathAdvert(t *testing.T) {
 		t.Fatalf("local path = %q, want FB7CB6", got)
 	}
 	got := app.slots[1].texts()
+	if got[0] == "" || !strings.HasSuffix(got[0], " me !path advert") {
+		t.Fatalf("echo = %q, want !path advert", got)
+	}
 	if last := got[len(got)-1]; !strings.HasSuffix(last, " rpt path set from FLOOD to FB7CB6") {
 		t.Fatalf("slot = %q", got)
 	}
@@ -923,8 +926,8 @@ func TestPathDiscoveryZeroHopCanonical(t *testing.T) {
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 
-	app.input = []rune("p")
-	app.curPos = 1
+	app.input = []rune("p discover")
+	app.curPos = len(app.input)
 	app.submit()
 	<-cmds
 	runUpdates(t, app)
@@ -957,7 +960,7 @@ func TestPathDiscoveryZeroHopCanonical(t *testing.T) {
 	}
 }
 
-// TestRemainingRequestVerbsSend: x, a, n, r, o, c, m, d send the right companion
+// TestRemainingRequestVerbsSend: x, a, n, r, o, c, m send the right companion
 // commands and payload layouts; logout shows its direct OK reply.
 func TestRemainingRequestVerbsSend(t *testing.T) {
 	host, dev := net.Pipe()
@@ -1052,13 +1055,6 @@ func TestRemainingRequestVerbsSend(t *testing.T) {
 		}
 		runUpdates(t, app)
 	}
-
-	c = run("d")
-	if c[0] != companion.CmdSendPathDiscoveryReq || len(c) != 34 || c[1] != 0 ||
-		string(c[2:34]) != string(key[:]) {
-		t.Fatalf("discover command = %x", c)
-	}
-	runUpdates(t, app)
 }
 
 // TestBinaryAndDiscoveryReplies: binary/anon pushes are parsed into readable
@@ -1242,6 +1238,9 @@ func TestPathCommands(t *testing.T) {
 
 	// Zero-hop.
 	submit("p 0")
+	if got := app.slots[1].texts(); !strings.HasSuffix(got[len(got)-1], " me !path 0hop") {
+		t.Fatalf("zero-hop echo = %q", got)
+	}
 	next()
 	upd = next()
 	if upd[0] != companion.CmdAddUpdateContact || upd[35] != 0 || upd[36] != 0 {
@@ -1257,6 +1256,9 @@ func TestPathCommands(t *testing.T) {
 
 	// Reset to flood.
 	submit("p r")
+	if got := app.slots[1].texts(); !strings.HasSuffix(got[len(got)-1], " me !path reset") {
+		t.Fatalf("reset echo = %q", got)
+	}
 	c := next()
 	if c[0] != companion.CmdResetPath {
 		t.Fatalf("reset command = %x", c)
@@ -1281,7 +1283,7 @@ func TestPathCommands(t *testing.T) {
 	}
 }
 
-// TestPathDiscoveryApplies: bare p runs discovery and applies the received-via
+// TestPathDiscoveryApplies: p d runs discovery and applies the received-via
 // (out) path to the contact, displaying received/replied lines.
 func TestPathDiscoveryApplies(t *testing.T) {
 	host, dev := net.Pipe()
@@ -1299,8 +1301,8 @@ func TestPathDiscoveryApplies(t *testing.T) {
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 
-	app.input = []rune("p")
-	app.curPos = 1
+	app.input = []rune("p d")
+	app.curPos = len(app.input)
 	app.submit()
 	select {
 	case c := <-cmds:
@@ -1340,10 +1342,52 @@ func TestPathDiscoveryApplies(t *testing.T) {
 		t.Fatalf("local path = %q", got)
 	}
 	got := strings.Join(app.slots[1].texts(), "|")
+	if !strings.Contains(got, " me !path discover") {
+		t.Errorf("discover echo = %q", got)
+	}
 	for _, want := range []string{"received via AABB,CCDD", "replied via EE", "path set from FLOOD to AABB,CCDD"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("slot = %q, want %q", got, want)
 		}
+	}
+
+	// Explicit p discover also triggers discovery.
+	app.input = []rune("p discover")
+	app.curPos = len(app.input)
+	app.submit()
+	select {
+	case c := <-cmds:
+		if c[0] != companion.CmdSendPathDiscoveryReq {
+			t.Fatalf("p discover command = %x, want discovery", c)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no discovery command for p discover")
+	}
+	runUpdates(t, app)
+	if got := strings.Join(app.slots[1].texts(), "|"); !strings.Contains(got, " me !path discover") {
+		t.Fatalf("p discover echo = %q, want !path discover", got)
+	}
+}
+
+// TestBarePathUsage: bare p prints path usage locally and sends nothing.
+func TestBarePathUsage(t *testing.T) {
+	app := testApp()
+	app.self = "me"
+	app.contacts = []contact{{Name: "rpt", Pub: pub(9), Type: advTypeRepeater}}
+	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	app.slots[1].mode = modeRequest
+	app.cur = 1
+
+	app.input = []rune("p")
+	app.curPos = 1
+	app.submit()
+	got := app.slots[1].texts()
+	if len(got) != 2 || !strings.HasSuffix(got[0], " me !path") ||
+		!strings.HasSuffix(got[1], " rpt (r)eset|(a)dvert|(0)hop|(d)iscover|path") {
+		t.Fatalf("bare path slot = %q", got)
+	}
+	if len(app.pendingReplies) != 0 || len(app.pendingReqs) != 0 {
+		t.Fatalf("bare path started a request: replies=%v reqs=%v", app.pendingReplies, app.pendingReqs)
 	}
 }
 

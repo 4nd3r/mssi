@@ -28,14 +28,28 @@ var requestVerbs = []requestVerb{
 	{"s", "status"},
 	{"t", "telemetry"},
 	{"a", "acl"},
-	{"i", "info"},
 	{"n", "neighbours"},
 	{"r", "regions"},
 	{"o", "owner"},
 	{"c", "clock"},
 	{"m", "mma"},
-	{"d", "discover"},
 	{"p", "path"},
+	{"h", "help"},
+}
+
+// requestHelpLines lists request-mode command usage for "!help" (h).
+var requestHelpLines = []string{
+	"l   !login [password]",
+	"x   !logout",
+	"s   !status",
+	"t   !telemetry",
+	"a   !acl",
+	"n   !neighbours [offset]",
+	"r   !regions",
+	"o   !owner",
+	"c   !clock",
+	"m   !mma [from] [to]",
+	"p   !path [(r)eset|(a)dvert|(0)hop|(d)iscover|path]",
 }
 
 // maxPendingReqs caps outstanding tag-correlated requests so unanswered sends
@@ -205,9 +219,12 @@ func (a *App) runRequest(i int, text string) {
 		a.logWarn("ui", "unknown request: %s", fields[0])
 		return
 	}
+	if v.letter == "p" {
+		arg = canonicalPathArg(arg)
+	}
 	echo := "!" + v.name
 	if arg != "" {
-		echo += " " + arg // arguments (e.g. login password) are logged as typed
+		echo += " " + arg // non-path arguments are logged as typed
 	}
 	l := a.addSlotMessage(i, a.self, echo, true)
 	switch v.letter {
@@ -221,8 +238,6 @@ func (a *App) runRequest(i int, text string) {
 		a.doTelemetry(a.slots[i], l)
 	case "a":
 		a.doBinaryReq(a.slots[i], "acl", meshcore.BuildRequest(meshcore.ReqTypeGetAccessList, [4]byte{}), 0, l)
-	case "i":
-		a.doInfo(a.slots[i])
 	case "n":
 		var offset uint16
 		if s := strings.TrimSpace(arg); s != "" {
@@ -243,11 +258,37 @@ func (a *App) runRequest(i int, text string) {
 		a.doAnonReq(a.slots[i], "clock", meshcore.AnonReqTypeBasic, l)
 	case "m":
 		a.doMMA(a.slots[i], arg, l)
-	case "d":
-		a.doDiscover(a.slots[i], l)
 	case "p":
 		a.doPath(a.slots[i], arg, l)
+	case "h":
+		a.doHelp(a.slots[i])
 	}
+}
+
+// canonicalPathArg expands short path subcommands to the canonical names shown
+// in the transcript: a -> advert, r -> reset, 0 -> 0hop, d -> discover.
+func canonicalPathArg(arg string) string {
+	switch strings.ToLower(strings.TrimSpace(arg)) {
+	case "d", "discover":
+		return "discover"
+	case "r", "reset":
+		return "reset"
+	case "a", "advert":
+		return "advert"
+	case "0", "0hop":
+		return "0hop"
+	}
+	return strings.TrimSpace(arg)
+}
+
+// doHelp prints the request-mode command list locally, attributed to the
+// contact like other request replies.
+func (a *App) doHelp(s *slot) {
+	c, ok := a.requestContact(s, "help")
+	if !ok {
+		return
+	}
+	a.requestResultLines(c.prefix6(), requestHelpLines)
 }
 
 // doLogin starts a login for a DM slot's contact. Without a password argument
@@ -397,38 +438,6 @@ func (a *App) doLogout(s *slot) {
 			a.requestResult(prefix, "logout OK")
 		})
 	}()
-}
-
-// doInfo prints the locally stored contact record as field/value lines,
-// including the raw advert metadata kept from the companion contact list.
-func (a *App) doInfo(s *slot) {
-	c, ok := a.requestContact(s, "info")
-	if !ok {
-		return
-	}
-	prefix := c.prefix6()
-	fav := "no"
-	if c.Flags&contactFlagFavourite != 0 {
-		fav = "yes"
-	}
-	manual := "no"
-	if a.manualPrefix(prefix) {
-		manual = "yes"
-	}
-	lines := []string{
-		"public_key " + strings.ToUpper(hex.EncodeToString(c.Pub[:])),
-		fmt.Sprintf("type %s (%d)", c.typeLetter(), c.Type),
-		fmt.Sprintf("flags %d", c.Flags),
-		"favourite " + fav,
-		"manual " + manual,
-		"path " + c.pathString(),
-		fmt.Sprintf("path_len %d", c.OutPathLen),
-		"last_advert " + fmtUnix(c.LastAdvert),
-		fmt.Sprintf("lat %.6f", float64(c.Latitude)/1e6),
-		fmt.Sprintf("lon %.6f", float64(c.Longitude)/1e6),
-		"last_mod " + fmtUnix(c.LastModified),
-	}
-	a.requestResultLines(prefix, lines)
 }
 
 // doBinaryReq sends a CMD_SEND_BINARY_REQ and remembers the tag from RESP_SENT
@@ -644,7 +653,7 @@ func (a *App) updateContact(c contact, edit func(*companion.AddUpdateContactComm
 
 // doPath handles the request-mode "path" verb:
 //
-//	p          discover path and store it on the contact
+//	p d        discover path and store it on the contact
 //	p r        reset contact path to flood
 //	p a        apply the cached advert path to the contact
 //	p 0        set known zero-hop path
@@ -658,6 +667,10 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 	who := a.contactName(prefix)
 	arg = strings.TrimSpace(arg)
 	if arg == "" {
+		a.requestResultLines(prefix, []string{"(r)eset|(a)dvert|(0)hop|(d)iscover|path"})
+		return
+	}
+	if strings.EqualFold(arg, "d") || strings.EqualFold(arg, "discover") {
 		// Path discovery; when the response arrives, PUSH_PATH_DISCOVERY_RESPONSE
 		// applies the received-via path to the contact.
 		if a.pathApply == nil {
@@ -685,7 +698,7 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 		}()
 		return
 	}
-	if strings.EqualFold(arg, "r") {
+	if strings.EqualFold(arg, "r") || strings.EqualFold(arg, "reset") {
 		delete(a.pathApply, prefix)
 		go func() {
 			a.contactMu.Lock()
@@ -706,7 +719,7 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 		}()
 		return
 	}
-	if strings.EqualFold(arg, "a") {
+	if strings.EqualFold(arg, "a") || strings.EqualFold(arg, "advert") {
 		delete(a.pathApply, prefix)
 		go func() {
 			res, err := a.rfRequest(
@@ -741,6 +754,9 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 		return
 	}
 	delete(a.pathApply, prefix)
+	if strings.EqualFold(arg, "0hop") {
+		arg = "0"
+	}
 	pathLen, path, err := parsePathSpec(arg)
 	if err != nil {
 		a.logWarn("ui", "path: %v", err)
@@ -804,32 +820,6 @@ func (a *App) doMMA(s *slot, arg string, l *line) {
 	}
 	req := meshcore.BuildAvgMinMaxRequest(meshcore.AvgMinMaxRequest{StartSecsAgo: from, EndSecsAgo: to})
 	a.doBinaryReq(s, "mma", req, 0, l)
-}
-
-// doDiscover sends a CMD_SEND_PATH_DISCOVERY_REQ; the reply is
-// PUSH_CODE_PATH_DISCOVERY_RESPONSE with the out- and in-paths.
-func (a *App) doDiscover(s *slot, l *line) {
-	c, ok := a.requestContact(s, "discover")
-	if !ok {
-		return
-	}
-	prefix := c.prefix6()
-	a.awaitReply(prefix, replyDiscovery, l)
-	go func() {
-		_, err := a.rfRequest(
-			companion.SendPathDiscoveryReqCommand{PublicKey: c.Pub}.ToBytes(),
-			10*time.Second, companion.RespSent, companion.RespErr)
-		if err != nil {
-			a.post(func() {
-				a.cancelPendingReply(prefix, replyDiscovery, l)
-				a.logError("mesh", "discover %s: %v", a.contactName(prefix), err)
-			})
-			return
-		}
-		a.post(func() {
-			a.logDebug("mesh", "discover sent %s", a.contactName(prefix))
-		})
-	}()
 }
 
 // loginSucceeded notes a LOGIN_SUCCESS push in the contact's slot as "login OK".
