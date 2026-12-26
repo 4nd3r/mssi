@@ -301,7 +301,7 @@ func (a *App) doLogin(s *slot, password string, l *line) {
 		a.logWarn("ui", "login needs a contact slot")
 		return
 	}
-	c, ok := a.contactByPrefix(t.prefix)
+	c, ok := a.contactForTarget(t)
 	if !ok {
 		a.logWarn("mesh", "unknown contact %X", t.prefix)
 		return
@@ -351,7 +351,7 @@ func (a *App) requestContact(s *slot, what string) (contact, bool) {
 		a.logWarn("ui", "%s needs a contact slot", what)
 		return contact{}, false
 	}
-	c, ok := a.contactByPrefix(t.prefix)
+	c, ok := a.contactForTarget(t)
 	if !ok {
 		a.logWarn("mesh", "unknown contact %X", t.prefix)
 		return contact{}, false

@@ -4,28 +4,62 @@
 
 package main
 
-import "encoding/hex"
+import (
+	"encoding/hex"
+	"fmt"
+)
 
-// sourceKey identifies a conversation without any slot key.
+// sourceKey identifies a conversation by its full channel PSK or contact
+// public key, never by companion channel index or public key prefix.
 type sourceKey struct {
-	kind   string
-	chIdx  int
-	prefix [6]byte
+	kind string
+	id   string
 }
 
 func (t *target) sourceKey() sourceKey {
 	if t == nil {
 		return sourceKey{}
 	}
-	return sourceKey{kind: t.kind, chIdx: t.chIdx, prefix: t.prefix}
+	id := t.id
+	if id == "" {
+		switch t.kind {
+		case channelKind:
+			id = fmt.Sprintf("channel:%d", t.chIdx)
+		case contactKind:
+			id = "contact:" + hex.EncodeToString(t.prefix[:])
+		}
+	}
+	return sourceKey{kind: t.kind, id: id}
 }
 
-func channelSourceKey(idx int) sourceKey {
-	return sourceKey{kind: channelKind, chIdx: idx}
+// channelKeyID is the channel identity: lowercase PSK hex. Odd test channels
+// without a 16-byte PSK fall back to their index so existing tests remain
+// index-distinct.
+func channelKeyID(ch chanInfo) string {
+	if len(ch.PSK) == 16 {
+		return hex.EncodeToString(ch.PSK)
+	}
+	return fmt.Sprintf("channel:%d", ch.Idx)
 }
 
-func contactSourceKey(prefix [6]byte) sourceKey {
-	return sourceKey{kind: contactKind, prefix: prefix}
+func channelSourceKey(ch chanInfo) sourceKey {
+	return sourceKey{kind: channelKind, id: channelKeyID(ch)}
+}
+
+func unknownChannelSourceKey(idx int) sourceKey {
+	return sourceKey{kind: channelKind, id: fmt.Sprintf("channel:%d", idx)}
+}
+
+func contactKeyID(pub [32]byte) string {
+	return hex.EncodeToString(pub[:])
+}
+
+func contactSourceKey(pub [32]byte) sourceKey {
+	return sourceKey{kind: contactKind, id: contactKeyID(pub)}
+}
+
+func unknownContactSourceKey(prefix [6]byte) sourceKey {
+	return sourceKey{kind: contactKind, id: "contact:" + hex.EncodeToString(prefix[:])}
 }
 
 func (a *App) sourceMap() map[sourceKey]*source {
@@ -59,45 +93,116 @@ func (a *App) findSource(key sourceKey) *source {
 	return a.sources[key]
 }
 
-// sourceForChannel returns the source for a channel, creating and loading it
-// on first use.
+// sourceForChannel returns the source for the channel at companion index idx,
+// creating and loading it on first use. A known channel is identified by its
+// full PSK, so reuse of its index for another channel never reuses its source.
 func (a *App) sourceForChannel(idx int) *source {
-	key := channelSourceKey(idx)
+	var key sourceKey
+	target := &target{kind: channelKind, name: a.channelName(idx), chIdx: idx}
+	if ch, ok := a.channelByIndex(idx); ok {
+		key = channelSourceKey(ch)
+		target.id = key.id
+		target.name = ch.displayName()
+		target.chIdx = ch.Idx
+	} else {
+		key = unknownChannelSourceKey(idx)
+		target.id = key.id
+	}
 	if src := a.findSource(key); src != nil {
+		src.target.chIdx = target.chIdx
 		a.rememberSource(src)
 		return src
 	}
-	src := &source{target: &target{kind: channelKind, name: a.channelName(idx), chIdx: idx}}
-	a.loadSourceState(src, a.channelHistID(idx))
+	// A prefix/index-only target from an earlier unknown state is carried over
+	// when the full identity becomes known.
+	if oldKey := unknownChannelSourceKey(idx); oldKey != key {
+		if src := a.findSource(oldKey); src != nil {
+			delete(a.sourceMap(), oldKey)
+			src.target.id = key.id
+			src.target.chIdx = target.chIdx
+			a.rememberSource(src)
+			return src
+		}
+	}
+	src := &source{target: target}
+	a.loadSourceState(src, key.id)
 	return src
 }
 
-// sourceForContact returns the source for a known contact.
+// sourceForContact returns the source for a known contact, keyed by its full
+// public key. If an unknown-prefix source exists for this contact, adopt it so
+// its history and any bound slot continue under the full identity.
 func (a *App) sourceForContact(c contact) *source {
-	key := contactSourceKey(c.prefix6())
+	key := contactSourceKey(c.Pub)
 	if src := a.findSource(key); src != nil {
 		a.rememberSource(src)
 		return src
 	}
-	src := &source{target: a.contactTarget(c.prefix6(), c.displayName())}
-	a.loadSourceState(src, hex.EncodeToString(c.Pub[:]))
+	oldKey := unknownContactSourceKey(c.prefix6())
+	if src := a.findSource(oldKey); src != nil {
+		delete(a.sourceMap(), oldKey)
+		src.target.id = key.id
+		a.rememberSource(src)
+		return src
+	}
+	src := &source{target: a.contactTarget(c.prefix6(), c.displayName(), key.id)}
+	a.loadSourceState(src, key.id)
 	return src
 }
 
 // sourceForContactPrefix returns the source for a contact prefix, using the
-// contact list when available.
+// contact list when available. If the prefix is now unknown, its fallback
+// source is keyed by that prefix rather than a channel index.
 func (a *App) sourceForContactPrefix(prefix [6]byte) *source {
 	if c, ok := a.contactByPrefix(prefix); ok {
 		return a.sourceForContact(c)
 	}
-	key := contactSourceKey(prefix)
+	key := unknownContactSourceKey(prefix)
 	if src := a.findSource(key); src != nil {
 		a.rememberSource(src)
 		return src
 	}
-	src := &source{target: a.contactTarget(prefix, a.contactName(prefix))}
-	a.loadSourceState(src, "contact:"+hex.EncodeToString(prefix[:]))
+	src := &source{target: a.contactTarget(prefix, a.contactName(prefix), key.id)}
+	a.loadSourceState(src, key.id)
 	return src
+}
+
+// channelForTarget resolves a channel target to the currently configured
+// channel with the same full PSK identity. Legacy/tests targets with no id
+// fall back to their cached channel index.
+func (a *App) channelForTarget(t *target) (chanInfo, bool) {
+	if t == nil || t.kind != channelKind {
+		return chanInfo{}, false
+	}
+	if t.id != "" {
+		for _, ch := range a.channels {
+			if channelSourceKey(ch).id == t.id {
+				return ch, true
+			}
+		}
+		return chanInfo{}, false
+	}
+	if ch, ok := a.channelByIndex(t.chIdx); ok {
+		return ch, true
+	}
+	return chanInfo{Idx: t.chIdx}, true
+}
+
+// contactForTarget resolves a contact target to the current contact with the
+// same full public-key identity, falling back to prefix lookup when the target
+// has only a fallback/prefix identity.
+func (a *App) contactForTarget(t *target) (contact, bool) {
+	if t == nil || t.kind != contactKind {
+		return contact{}, false
+	}
+	if t.id != "" {
+		for _, c := range a.contacts {
+			if contactSourceKey(c.Pub).id == t.id {
+				return c, true
+			}
+		}
+	}
+	return a.contactByPrefix(t.prefix)
 }
 
 // slotForSource returns the slot currently bound to src, or -1.
@@ -151,9 +256,12 @@ func (a *App) sourceManual(src *source) bool {
 	}
 	switch src.target.kind {
 	case channelKind:
+		if ch, ok := a.channelForTarget(src.target); ok {
+			return a.manualChannel(ch.Idx)
+		}
 		return a.manualChannel(src.target.chIdx)
 	case contactKind:
-		if c, ok := a.contactByPrefix(src.target.prefix); ok {
+		if c, ok := a.contactForTarget(src.target); ok {
 			return a.manualPrefix(c.prefix6())
 		}
 		return a.manualPrefix(src.target.prefix)

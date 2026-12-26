@@ -420,9 +420,16 @@ func (a *App) send(i int, text string) {
 	mode := a.slots[i].mode
 
 	var plan sendScopePlan
+	var sendErr error
 	txtType := byte(companion.TxtTypePlain)
 	switch t.kind {
 	case channelKind:
+		ch, ok := a.channelForTarget(&t)
+		if !ok {
+			sendErr = fmt.Errorf("channel not configured")
+			break
+		}
+		t.chIdx = ch.Idx
 		plan = a.planSendScope(t.chIdx)
 	case contactKind:
 		// Command mode (#) sends CLI text like meshcore-cli: CLI_COMMAND to a
@@ -430,7 +437,7 @@ func (a *App) send(i int, text string) {
 		// sends a plain message. Request mode (!) never reaches send().
 		if mode == modeCLI {
 			txtType = companion.TxtTypeCLIData
-			if c, ok := a.contactByPrefix(t.prefix); ok && c.Type == advTypeChat {
+			if c, ok := a.contactForTarget(&t); ok && c.Type == advTypeChat {
 				txtType = companion.TxtTypeCLICommand
 			}
 		}
@@ -454,49 +461,51 @@ func (a *App) send(i int, text string) {
 		defer a.sendMu.Unlock()
 
 		ts := uint32(time.Now().Unix())
-		var err error
+		err := sendErr
 		var ackTag uint32
 		var hasAckTag bool
 		var sr companion.SentResponse
 		var hasSent bool
 		scope := plan.label // the scope our own channel message goes out on
-		switch t.kind {
-		case channelKind:
-			if plan.unresolved {
-				// A private "$region" has no derivable key; sending anyway
-				// would silently use the device default scope.
-				err = fmt.Errorf("scope: cannot resolve %q", plan.label)
-				break
-			}
-			if plan.set {
-				defer func() {
-					if e := a.clearSendScope(); e != nil {
-						a.post(func() { a.logWarn("scope", "clear failed: %v", e) })
-					}
-				}()
-				if e := a.applySendScope(plan); e != nil {
-					err = fmt.Errorf("scope: %w", e)
+		if err == nil {
+			switch t.kind {
+			case channelKind:
+				if plan.unresolved {
+					// A private "$region" has no derivable key; sending anyway
+					// would silently use the device default scope.
+					err = fmt.Errorf("scope: cannot resolve %q", plan.label)
 					break
 				}
-			}
-			// Firmware answers CMD_SEND_CHANNEL_TXT_MSG with RESP_CODE_OK;
-			// other builds/docs use RESP_CODE_SENT, so accept both.
-			_, err = a.link.Request(companion.SendChannelTxtMsgCommand{
-				TxtType: companion.TxtTypePlain, ChannelIdx: byte(t.chIdx), SenderTimestamp: ts, Text: text,
-			}.ToBytes(), 20*time.Second, companion.RespOk, companion.RespSent, companion.RespErr)
-		case contactKind:
-			res, e := a.link.Request(companion.SendTxtMsgCommand{
-				TxtType: txtType, Attempt: 0, PubKeyPrefix: t.prefix, SenderTimestamp: ts, Text: text,
-			}.ToBytes(), 20*time.Second, companion.RespSent, companion.RespErr)
-			err = e
-			if err == nil {
-				if sresp, ok := res.Resp.Data.(companion.SentResponse); ok {
-					sr, hasSent = sresp, true
-					switch {
-					case sresp.HasExtended:
-						ackTag, hasAckTag = sresp.Tag, true
-					case sresp.HasAckCode:
-						ackTag, hasAckTag = sresp.AckCode, true
+				if plan.set {
+					defer func() {
+						if e := a.clearSendScope(); e != nil {
+							a.post(func() { a.logWarn("scope", "clear failed: %v", e) })
+						}
+					}()
+					if e := a.applySendScope(plan); e != nil {
+						err = fmt.Errorf("scope: %w", e)
+						break
+					}
+				}
+				// Firmware answers CMD_SEND_CHANNEL_TXT_MSG with RESP_CODE_OK;
+				// other builds/docs use RESP_CODE_SENT, so accept both.
+				_, err = a.link.Request(companion.SendChannelTxtMsgCommand{
+					TxtType: companion.TxtTypePlain, ChannelIdx: byte(t.chIdx), SenderTimestamp: ts, Text: text,
+				}.ToBytes(), 20*time.Second, companion.RespOk, companion.RespSent, companion.RespErr)
+			case contactKind:
+				res, e := a.link.Request(companion.SendTxtMsgCommand{
+					TxtType: txtType, Attempt: 0, PubKeyPrefix: t.prefix, SenderTimestamp: ts, Text: text,
+				}.ToBytes(), 20*time.Second, companion.RespSent, companion.RespErr)
+				err = e
+				if err == nil {
+					if sresp, ok := res.Resp.Data.(companion.SentResponse); ok {
+						sr, hasSent = sresp, true
+						switch {
+						case sresp.HasExtended:
+							ackTag, hasAckTag = sresp.Tag, true
+						case sresp.HasAckCode:
+							ackTag, hasAckTag = sresp.AckCode, true
+						}
 					}
 				}
 			}
@@ -993,18 +1002,6 @@ func (a *App) formatChannel(ts uint32, text string) string {
 		nick, body = "", text
 	}
 	return chatLine(ts, nick, body)
-}
-
-func (a *App) channelHistID(idx int) string {
-	for _, c := range a.channels {
-		if c.Idx == idx {
-			if id := hex.EncodeToString(c.PSK); id != "" {
-				return id
-			}
-			break
-		}
-	}
-	return fmt.Sprintf("channel:%d", idx)
 }
 
 // channelRef renders a channel for debug logs: companion slot index plus the

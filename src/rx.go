@@ -293,7 +293,11 @@ func (a *App) applyChanRec(rec *chanRec) {
 		a.adjustScrolledLineFor(l.owner, l, oldRows)
 		channel := "?"
 		if l.owner != nil && l.owner.target != nil && l.owner.target.kind == channelKind {
-			channel = a.channelRef(l.owner.target.chIdx)
+			if ch, ok := a.channelForTarget(l.owner.target); ok {
+				channel = a.channelRef(ch.Idx)
+			} else {
+				channel = a.channelRef(l.owner.target.chIdx)
+			}
 		}
 		a.logDebug("mesh", "meta channel=%s sender=%q ts=%d scope=%q text=%q",
 			channel, l.msg.Sender, l.msg.Timestamp, rec.scope, shortText(l.msg.Message))

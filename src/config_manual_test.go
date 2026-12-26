@@ -49,7 +49,7 @@ func TestManualChannel(t *testing.T) {
 	if i := findSlot(app, "channel", 1); i >= 0 {
 		t.Fatalf("manual traffic must not bind a visible slot (bound to %d)", i)
 	}
-	src := app.findSource(channelSourceKey(1))
+	src := app.findSource(channelSourceKey(app.channels[1]))
 	if src == nil {
 		t.Fatal("manual message did not create a background source")
 	}
@@ -123,7 +123,7 @@ func TestManualContact(t *testing.T) {
 
 	prefix := [6]byte{1, 1, 1, 1, 1, 1}
 	app.contactMessage(prefix, 1000, 0xFF, companion.TxtTypePlain, "hi")
-	src := app.findSource(contactSourceKey(prefix))
+	src := app.findSource(contactSourceKey(pub(1)))
 	if src == nil {
 		t.Fatal("manual contact created no background source")
 	}
@@ -235,7 +235,7 @@ func TestFullSlotsKeepTrafficInSource(t *testing.T) {
 		app.setSlotSource(i, &target{kind: contactKind, name: "dummy", prefix: [6]byte{byte(i)}})
 	}
 	app.channelMessage(0, 1000, 2, "bob: stored")
-	src := app.findSource(channelSourceKey(0))
+	src := app.findSource(channelSourceKey(app.channels[0]))
 	if src == nil || len(src.lines) != 1 || src.lines[0].msg == nil || src.lines[0].msg.Message != "stored" {
 		t.Fatalf("channel message was not kept in source: %+v", src)
 	}

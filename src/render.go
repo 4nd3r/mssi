@@ -240,7 +240,7 @@ func (a *App) targetTypeLetter(t *target) string {
 	case channelKind:
 		return "C"
 	case contactKind:
-		if c, ok := a.contactByPrefix(t.prefix); ok {
+		if c, ok := a.contactForTarget(t); ok {
 			return c.typeLetter()
 		}
 		return contact{}.typeLetter()

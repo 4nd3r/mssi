@@ -24,8 +24,9 @@ const slotKeys = "`1234567890qwertyuiopasdfghjklzxcvbnm"
 type target struct {
 	kind   string // statusKind, channelKind or contactKind
 	name   string
-	chIdx  int
-	prefix [6]byte
+	id     string  // full channel PSK or contact pubkey hex; fallback id when unknown
+	chIdx  int     // channel slot index for companion commands
+	prefix [6]byte // contact public key prefix for companion commands
 }
 
 // Slot modes: how the input reaching a slot is interpreted.

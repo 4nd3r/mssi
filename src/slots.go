@@ -90,24 +90,24 @@ func (a *App) focusSlot(i int) {
 	a.dirty = true
 }
 
-// noChat reports whether a contact with the given prefix has no chat mode:
-// repeaters and sensors have no chat mode.
-func (a *App) noChat(prefix [6]byte) bool {
-	c, ok := a.contactByPrefix(prefix)
+// noChat reports whether a contact target has no chat mode: repeaters and
+// sensors have no chat mode.
+func (a *App) noChat(t *target) bool {
+	c, ok := a.contactForTarget(t)
 	return ok && (c.Type == advTypeRepeater || c.Type == advTypeSensor)
 }
 
-// contactTarget builds the identity of a contact target. Input mode is
-// view/session state on the slot, initialised when the source is bound.
-func (a *App) contactTarget(prefix [6]byte, name string) *target {
-	return &target{kind: contactKind, name: name, prefix: prefix}
+// contactTarget builds the identity of a prefix-only contact target. Input mode
+// is view/session state on the slot, initialised when the source is bound.
+func (a *App) contactTarget(prefix [6]byte, name, id string) *target {
+	return &target{kind: contactKind, name: name, id: id, prefix: prefix}
 }
 
 // defaultModeForTarget is the initial input mode for a newly bound slot:
 // repeaters and sensors start in request mode; rooms and companions in chat.
 func (a *App) defaultModeForTarget(t *target) int {
 	if t != nil && t.kind == contactKind {
-		if c, ok := a.contactByPrefix(t.prefix); ok {
+		if c, ok := a.contactForTarget(t); ok {
 			if c.Type == advTypeRepeater || c.Type == advTypeSensor {
 				return modeRequest
 			}
@@ -133,7 +133,7 @@ func (a *App) toggleMode() {
 			s.mode = modeCLI
 		}
 	case contactKind:
-		if a.noChat(t.prefix) {
+		if a.noChat(t) {
 			// repeaters/sensors: # <-> !
 			if s.mode == modeRequest {
 				s.mode = modeCLI

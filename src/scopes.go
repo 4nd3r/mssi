@@ -19,11 +19,13 @@ func (a *App) defaultChannelScope(chIdx int) string {
 func (a *App) effectiveChannelScope(chIdx int) string {
 	for i := 1; i < len(a.slots); i++ {
 		s := a.slots[i]
-		if t := s.target; t != nil && t.kind == channelKind && t.chIdx == chIdx {
-			if s.scopeSet {
-				return s.scope
+		if t := s.target; t != nil && t.kind == channelKind {
+			if ch, ok := a.channelForTarget(t); ok && ch.Idx == chIdx {
+				if s.scopeSet {
+					return s.scope
+				}
+				break
 			}
-			break
 		}
 	}
 	return a.defaultChannelScope(chIdx)
@@ -40,7 +42,7 @@ func (a *App) promptInfo(s *slot) string {
 	case channelKind:
 		return a.scopeFor(s)
 	case contactKind:
-		if c, ok := a.contactByPrefix(t.prefix); ok {
+		if c, ok := a.contactForTarget(t); ok {
 			return c.pathString()
 		}
 	}
@@ -54,8 +56,12 @@ func (a *App) scopeFor(s *slot) string {
 	if t == nil || t.kind != channelKind {
 		return ""
 	}
-	eff := a.effectiveChannelScope(t.chIdx)
-	if eff == a.defaultChannelScope(t.chIdx) {
+	ch, ok := a.channelForTarget(t)
+	if !ok {
+		return ""
+	}
+	eff := a.effectiveChannelScope(ch.Idx)
+	if eff == a.defaultChannelScope(ch.Idx) {
 		return eff
 	}
 	return "!" + eff // "!" alone when overridden to unscoped
@@ -86,12 +92,16 @@ func (a *App) cycleScope() {
 	if t == nil || t.kind != channelKind {
 		return
 	}
+	ch, ok := a.channelForTarget(t)
+	if !ok {
+		return
+	}
 	list := a.scopeCycle()
 	if len(list) == 0 {
 		return
 	}
 	idx := -1
-	cur := a.effectiveChannelScope(t.chIdx)
+	cur := a.effectiveChannelScope(ch.Idx)
 	for i, s := range list {
 		if s == cur {
 			idx = i

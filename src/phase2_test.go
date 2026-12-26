@@ -67,7 +67,7 @@ func TestEchoSurvivesClosedSlot(t *testing.T) {
 	if i := findSlot(app, "channel", 1); i >= 0 {
 		t.Fatalf("echo popped up in visible slot %d", i)
 	}
-	src := app.findSource(channelSourceKey(1))
+	src := app.findSource(channelSourceKey(app.channels[1]))
 	if src == nil {
 		t.Fatal("echo was lost with the closed slot")
 	}
@@ -104,7 +104,7 @@ func TestCloseSlotRetainsSourceState(t *testing.T) {
 	if app.slots[1].target != nil {
 		t.Fatal("closed slot still has a target")
 	}
-	src := app.findSource(channelSourceKey(1))
+	src := app.findSource(channelSourceKey(app.channels[0]))
 	if src == nil || len(src.lines) != 1 || src.lines[0] != l {
 		t.Fatal("closed slot source/lines were lost")
 	}

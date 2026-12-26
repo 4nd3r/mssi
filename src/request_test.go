@@ -170,7 +170,7 @@ func TestLateRequestReplyAutoOpensSlot(t *testing.T) {
 			t.Fatalf("manual late reply bound slot %d", i)
 		}
 	}
-	src := app2.findSource(contactSourceKey(prefix))
+	src := app2.findSource(contactSourceKey(app2.contacts[0].Pub))
 	if src == nil || len(src.lines) != 1 || !strings.Contains(src.lines[0].text, "rep login OK") {
 		t.Fatalf("manual late reply not stored in source: %+v", src)
 	}

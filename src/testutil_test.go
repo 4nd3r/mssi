@@ -65,6 +65,22 @@ func (a *App) setSendScope(chIdx int) (bool, error) {
 
 // setSlotSource binds a test target to slot i through the source registry.
 func (a *App) setSlotSource(i int, t *target) *source {
+	if t.id == "" {
+		switch t.kind {
+		case channelKind:
+			if ch, ok := a.channelByIndex(t.chIdx); ok {
+				t.id = channelSourceKey(ch).id
+			} else {
+				t.id = unknownChannelSourceKey(t.chIdx).id
+			}
+		case contactKind:
+			if c, ok := a.contactByPrefix(t.prefix); ok {
+				t.id = contactSourceKey(c.Pub).id
+			} else {
+				t.id = unknownContactSourceKey(t.prefix).id
+			}
+		}
+	}
 	src := &source{target: t}
 	a.bindSlot(i, src)
 	return src

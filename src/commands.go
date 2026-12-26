@@ -322,8 +322,10 @@ func (a *App) listEntries(cmd string) []listEntry {
 }
 
 // attachSlotKeys sets each entry's key from the visible slot showing that
-// channel/contact.
+// channel/contact, matching by full source identity. Id-less test targets keep
+// the old channel-index/prefix fallback.
 func (a *App) attachSlotKeys(es []listEntry) {
+	keyBySource := make(map[sourceKey]string)
 	chKey := make(map[int]string)
 	contactKey := make(map[[6]byte]string)
 	for i := 1; i < len(a.slots); i++ {
@@ -333,19 +335,39 @@ func (a *App) attachSlotKeys(es []listEntry) {
 		}
 		switch s.target.kind {
 		case channelKind:
-			if _, ok := chKey[s.target.chIdx]; !ok {
+			if s.target.id != "" {
+				srcKey := s.target.sourceKey()
+				if _, ok := keyBySource[srcKey]; !ok {
+					keyBySource[srcKey] = slotKey(i)
+				}
+			} else if _, ok := chKey[s.target.chIdx]; !ok {
 				chKey[s.target.chIdx] = slotKey(i)
 			}
 		case contactKind:
-			if _, ok := contactKey[s.target.prefix]; !ok {
+			if s.target.id != "" {
+				srcKey := s.target.sourceKey()
+				if _, ok := keyBySource[srcKey]; !ok {
+					keyBySource[srcKey] = slotKey(i)
+				}
+			} else if _, ok := contactKey[s.target.prefix]; !ok {
 				contactKey[s.target.prefix] = slotKey(i)
 			}
 		}
 	}
 	for i := range es {
 		if es[i].chIdx >= 0 {
+			if ch, ok := a.channelByIndex(es[i].chIdx); ok {
+				if key, ok := keyBySource[channelSourceKey(ch)]; ok {
+					es[i].key = key
+					continue
+				}
+			}
 			es[i].key = chKey[es[i].chIdx]
 		} else if es[i].contact.Name != "" || es[i].contact.Pub != [32]byte{} {
+			if key, ok := keyBySource[contactSourceKey(es[i].contact.Pub)]; ok {
+				es[i].key = key
+				continue
+			}
 			es[i].key = contactKey[es[i].contact.prefix6()]
 		}
 	}

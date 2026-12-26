@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/hex"
+	"strings"
 	"testing"
 )
 
@@ -12,7 +13,7 @@ func TestSourceLookupReusesAndRegisters(t *testing.T) {
 	if got := app.sourceForChannel(1); got != visible {
 		t.Fatal("sourceForChannel did not reuse the visible source")
 	}
-	if app.sources[channelSourceKey(1)] != visible {
+	if app.sources[channelSourceKey(app.channels[1])] != visible {
 		t.Fatal("visible source was not registered")
 	}
 	if again := app.sourceForChannel(1); again != visible {
@@ -23,7 +24,7 @@ func TestSourceLookupReusesAndRegisters(t *testing.T) {
 	if background == nil || background == visible {
 		t.Fatal("background channel source was not created")
 	}
-	if app.sources[channelSourceKey(2)] != background {
+	if app.sources[channelSourceKey(app.channels[2])] != background {
 		t.Fatal("background channel source was not registered")
 	}
 	if again := app.sourceForChannel(2); again != background {
@@ -32,7 +33,7 @@ func TestSourceLookupReusesAndRegisters(t *testing.T) {
 
 	c := app.contacts[0]
 	contactSrc := app.sourceForContactPrefix(c.prefix6())
-	if contactSrc == nil || app.sources[contactSourceKey(c.prefix6())] != contactSrc {
+	if contactSrc == nil || app.sources[contactSourceKey(c.Pub)] != contactSrc {
 		t.Fatal("contact source was not created and registered")
 	}
 	if again := app.sourceForContactPrefix(c.prefix6()); again != contactSrc {
@@ -50,7 +51,7 @@ func TestClosedNonManualSourceRebindsAndPreservesTranscript(t *testing.T) {
 	src := app.slots[1].source
 	app.addMsg(1, &message{Timestamp: 1000, Sender: "bob", Message: "one"})
 	app.closeSlot(1)
-	if app.findSource(channelSourceKey(0)) != src {
+	if app.findSource(channelSourceKey(app.channels[0])) != src {
 		t.Fatal("closed source was not kept in the registry")
 	}
 	if len(src.lines) != 1 {
@@ -99,6 +100,95 @@ func TestFallbackDisplayNames(t *testing.T) {
 	}
 	if got := app.sourceForContact(c).target.name; got != wantC {
 		t.Fatalf("contact target name = %q, want %q", got, wantC)
+	}
+}
+
+func TestChannelSourceIdentitySurvivesIndexReuse(t *testing.T) {
+	app, cmds := scopeTestApp(t)
+	pskA := make([]byte, 16)
+	pskB := make([]byte, 16)
+	for i := range pskA {
+		pskA[i] = byte(0x10 + i)
+		pskB[i] = byte(0x80 + i)
+	}
+	app.channels = []chanInfo{{Idx: 0, Name: "#old", PSK: pskA}}
+	app.openChannel(0)
+	oldSrc := app.slots[1].source
+	if oldSrc == nil || oldSrc.target.id != channelSourceKey(app.channels[0]).id {
+		t.Fatalf("old channel target = %+v", oldSrc)
+	}
+
+	// Reusing the same companion index with a different PSK must not reuse the
+	// old source, history or slot binding.
+	app.channels = []chanInfo{{Idx: 0, Name: "#new", PSK: pskB}}
+	app.channelMessage(0, 1000, 0xFF, "bob: new")
+	newSrc := app.sourceForChannel(0)
+	if newSrc == oldSrc {
+		t.Fatal("channel index reuse reused the old source")
+	}
+	if newSrc.target.name != "#new" || newSrc.target.id != channelSourceKey(app.channels[0]).id {
+		t.Fatalf("new channel target = %+v", newSrc.target)
+	}
+
+	// A stale slot for the removed channel must refuse to send by the stale
+	// index, not transmit on the newly created channel.
+	app.send(1, "stale")
+	runUpdates(t, app)
+	if got := cmds(); len(got) != 0 {
+		t.Fatalf("stale channel send emitted %d commands, want none", len(got))
+	}
+	lines := oldSrc.texts()
+	if len(lines) == 0 || !strings.Contains(lines[len(lines)-1], "channel not configured") {
+		t.Fatalf("stale channel send failure = %q", lines)
+	}
+
+	// The same PSK moved to another index keeps its source and resolves to the
+	// current companion index.
+	app.channels = []chanInfo{{Idx: 2, Name: "#old", PSK: pskA}}
+	moved := app.sourceForChannel(2)
+	if moved != oldSrc {
+		t.Fatal("same PSK at a new index did not reuse the source")
+	}
+	ch, ok := app.channelForTarget(oldSrc.target)
+	if !ok || ch.Idx != 2 {
+		t.Fatalf("moved channel resolved to %+v, %v; want index 2", ch, ok)
+	}
+}
+
+func TestContactSourceIdentityUsesFullPubkey(t *testing.T) {
+	app := testApp()
+	pubA := pub(1)
+	pubB := pub(1)
+	pubB[31] = 2
+	a := contact{Name: "alice", Pub: pubA, Type: advTypeChat}
+	b := contact{Name: "bob", Pub: pubB, Type: advTypeChat}
+	app.contacts = []contact{a, b}
+	srcA := app.sourceForContact(a)
+	srcB := app.sourceForContact(b)
+	if srcA == srcB {
+		t.Fatal("contacts sharing a 6-byte prefix shared one source")
+	}
+	if srcA.target.id != contactSourceKey(pubA).id || srcB.target.id != contactSourceKey(pubB).id {
+		t.Fatalf("contact source ids = %q/%q", srcA.target.id, srcB.target.id)
+	}
+	if got, ok := app.contactForTarget(srcB.target); !ok || got.Pub != pubB {
+		t.Fatalf("contactForTarget = %+v, %v; want full bob", got, ok)
+	}
+
+	// An unknown-prefix source is adopted when the full contact becomes known.
+	prefix := [6]byte{0x77, 0x77, 0x77, 0x77, 0x77, 0x77}
+	unknown := app.sourceForContactPrefix(prefix)
+	c := contact{Name: "later", Pub: pub(0x77), Type: advTypeChat}
+	app.contacts = append(app.contacts, c)
+	adopted := app.sourceForContact(c)
+	if adopted != unknown {
+		t.Fatal("known contact did not adopt its unknown-prefix source")
+	}
+	if adopted.target.id != contactSourceKey(c.Pub).id {
+		t.Fatalf("adopted contact id = %q, want %q", adopted.target.id, contactSourceKey(c.Pub).id)
+	}
+	if app.findSource(contactSourceKey(c.Pub)) != adopted {
+		t.Fatal("adopted source not registered under its full pubkey")
 	}
 }
 
