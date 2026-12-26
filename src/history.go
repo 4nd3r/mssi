@@ -4,11 +4,63 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"time"
 )
 
+// migrateSourceState best-effort renames the state files of an adopted source
+// from its fallback ID to its full-key ID. On conflict it leaves the files in
+// place and keeps the old histSource so no existing state is overwritten.
+func (a *App) migrateSourceState(src *source, oldID, newID string) {
+	if src == nil {
+		return
+	}
+	if oldID == "" || newID == "" || oldID == newID {
+		src.histSource = newID
+		return
+	}
+	if a.dirs.state == "" || a.devKey == "" {
+		src.histSource = newID
+		return
+	}
+	kinds := []string{"prompt", "messages"}
+	oldPaths := make([]string, len(kinds))
+	newPaths := make([]string, len(kinds))
+	for i, kind := range kinds {
+		oldPaths[i] = a.dirs.stateFile(a.devKey, kind, oldID)
+		newPaths[i] = a.dirs.stateFile(a.devKey, kind, newID)
+		if _, err := os.Stat(newPaths[i]); err == nil {
+			a.logWarn("state", "migrate %s: destination %s exists", oldID, newID)
+			return
+		} else if !errors.Is(err, os.ErrNotExist) {
+			a.noteStateErr(fmt.Errorf("migrate state %s: %w", oldID, err))
+			return
+		}
+		if _, err := os.Stat(oldPaths[i]); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				oldPaths[i] = ""
+				continue
+			}
+			a.noteStateErr(fmt.Errorf("migrate state %s: %w", oldID, err))
+			return
+		}
+	}
+	for i := range kinds {
+		if oldPaths[i] == "" {
+			continue
+		}
+		if err := os.Rename(oldPaths[i], newPaths[i]); err != nil {
+			a.noteStateErr(fmt.Errorf("migrate state %s: %w", oldID, err))
+			return
+		}
+	}
+	src.histSource = newID
+}
+
+// quarantineStateFile renames a corrupt/unreadable state file aside, logs a
+// warning, and returns true when a fresh file can be started.
 // quarantineStateFile renames a corrupt/unreadable state file aside, logs a
 // warning, and returns true when a fresh file can be started.
 func (a *App) quarantineStateFile(path string, err error) bool {

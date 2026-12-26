@@ -141,6 +141,7 @@ func (a *App) sourceForContact(c contact) *source {
 	oldKey := unknownContactSourceKey(c.prefix6())
 	if src := a.findSource(oldKey); src != nil {
 		delete(a.sourceMap(), oldKey)
+		a.migrateSourceState(src, oldKey.id, key.id)
 		src.target.id = key.id
 		a.rememberSource(src)
 		return src

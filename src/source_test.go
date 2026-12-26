@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/hex"
+	"errors"
+	"os"
 	"strings"
 	"testing"
 )
@@ -175,7 +177,7 @@ func TestContactSourceIdentityUsesFullPubkey(t *testing.T) {
 		t.Fatalf("contactForTarget = %+v, %v; want full bob", got, ok)
 	}
 
-	// An unknown-prefix source is adopted when the full contact becomes known.
+	// The unknown-prefix source is adopted under the full pubkey.
 	prefix := [6]byte{0x77, 0x77, 0x77, 0x77, 0x77, 0x77}
 	unknown := app.sourceForContactPrefix(prefix)
 	c := contact{Name: "later", Pub: pub(0x77), Type: advTypeChat}
@@ -189,6 +191,50 @@ func TestContactSourceIdentityUsesFullPubkey(t *testing.T) {
 	}
 	if app.findSource(contactSourceKey(c.Pub)) != adopted {
 		t.Fatal("adopted source not registered under its full pubkey")
+	}
+}
+
+func TestAdoptUnknownContactMigratesState(t *testing.T) {
+	app, _ := stateApp(t)
+	prefix := [6]byte{0x77, 0x77, 0x77, 0x77, 0x77, 0x77}
+	unknown := app.sourceForContactPrefix(prefix)
+	oldID := unknown.histSource
+	app.addMsgSrc(unknown, &message{Timestamp: 100, Sender: "later", Message: "old hello"})
+	unknown.hist = []string{"old prompt"}
+	oldPrompt := app.dirs.stateFile(app.devKey, "prompt", oldID)
+	if err := writeHistory(oldPrompt, unknown.hist); err != nil {
+		t.Fatal(err)
+	}
+	c := contact{Name: "later", Pub: pub(0x77), Type: advTypeChat}
+	app.contacts = append(app.contacts, c)
+	adopted := app.sourceForContact(c)
+	if adopted != unknown {
+		t.Fatal("known contact did not adopt its unknown-prefix source")
+	}
+	newID := contactSourceKey(c.Pub).id
+	if adopted.target.id != newID || adopted.histSource != newID {
+		t.Fatalf("adopted ids = %q/%q, want %q", adopted.target.id, adopted.histSource, newID)
+	}
+	if _, err := os.Stat(oldPrompt); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old prompt state still present: %v", err)
+	}
+	if got, err := readHistoryFile(app.dirs.stateFile(app.devKey, "prompt", newID)); err != nil ||
+		len(got) != 1 || got[0] != "old prompt" {
+		t.Fatalf("migrated prompt = %q, %v", got, err)
+	}
+	msgs, err := readMessages(app.dirs.stateFile(app.devKey, "messages", newID))
+	if err != nil || len(msgs) != 1 || msgs[0].Message != "old hello" {
+		t.Fatalf("migrated messages = %+v, %v", msgs, err)
+	}
+
+	next := testApp()
+	next.dirs = app.dirs
+	next.devKey = app.devKey
+	next.contacts = []contact{c}
+	reloaded := next.sourceForContact(c)
+	if reloaded.histSource != newID || len(reloaded.lines) != 1 ||
+		len(reloaded.hist) != 1 || reloaded.hist[0] != "old prompt" {
+		t.Fatalf("reloaded known contact = hist=%q lines=%q", reloaded.hist, reloaded.texts())
 	}
 }
 
