@@ -244,14 +244,25 @@ func channelID(ch chanInfo) string {
 	return strings.ToUpper(hex.EncodeToString(sum[:6]))
 }
 
+// prefixHex is the channel's displayed 12-character key prefix.
+func (ch chanInfo) prefixHex() string { return channelID(ch) }
+
+// displayName returns the channel's name, or its key prefix when it has none.
+func (ch chanInfo) displayName() string {
+	if ch.Name != "" {
+		return ch.Name
+	}
+	return ch.prefixHex()
+}
+
 // channelEntries returns every configured channel as a listing row.
 func (a *App) channelEntries() []listEntry {
 	out := make([]listEntry, 0, len(a.channels))
 	for _, ch := range a.channels {
 		out = append(out, listEntry{
-			name:   ch.Name,
+			name:   ch.displayName(),
 			letter: "C",
-			prefix: channelID(ch),
+			prefix: ch.prefixHex(),
 			manual: a.manualChannel(ch.Idx),
 			chIdx:  ch.Idx,
 		})
@@ -270,7 +281,7 @@ func (a *App) contactEntries(cs []contact) []listEntry {
 		}
 		seen[c.Pub] = true
 		out = append(out, listEntry{
-			name:    c.Name,
+			name:    c.displayName(),
 			letter:  c.typeLetter(),
 			prefix:  c.prefixHex(),
 			path:    c.pathString(),

@@ -69,11 +69,44 @@ func TestClosedNonManualSourceRebindsAndPreservesTranscript(t *testing.T) {
 	}
 }
 
+func TestFallbackDisplayNames(t *testing.T) {
+	app := testApp()
+	psk := make([]byte, 16)
+	for i := range psk {
+		psk[i] = byte(i + 1)
+	}
+	app.channels = []chanInfo{{Idx: 0, PSK: psk}}
+	ch := app.channels[0]
+	wantCh := channelID(ch)
+	if got := ch.displayName(); got != wantCh {
+		t.Fatalf("channel displayName = %q, want %q", got, wantCh)
+	}
+	if got := app.channelName(0); got != wantCh {
+		t.Fatalf("channelName = %q, want %q", got, wantCh)
+	}
+	if got := app.sourceForChannel(0).target.name; got != wantCh {
+		t.Fatalf("channel target name = %q, want %q", got, wantCh)
+	}
+
+	app.contacts = []contact{{Pub: pub(7), Type: advTypeChat}}
+	c := app.contacts[0]
+	wantC := c.prefixHex()
+	if got := c.displayName(); got != wantC {
+		t.Fatalf("contact displayName = %q, want %q", got, wantC)
+	}
+	if got := app.contactName(c.prefix6()); got != wantC {
+		t.Fatalf("contactName = %q, want %q", got, wantC)
+	}
+	if got := app.sourceForContact(c).target.name; got != wantC {
+		t.Fatalf("contact target name = %q, want %q", got, wantC)
+	}
+}
+
 func TestUnknownSourceHistoryPersists(t *testing.T) {
 	app, _ := stateApp(t)
 	prefix := [6]byte{0xde, 0xad, 0xbe, 0xef, 0x01, 0x02}
 	contactSrc := app.sourceForContactPrefix(prefix)
-	wantHist := legacyContactStatePrefix + hex.EncodeToString(prefix[:])
+	wantHist := "contact:" + hex.EncodeToString(prefix[:])
 	if contactSrc.histSource != wantHist {
 		t.Fatalf("unknown contact histSource = %q, want %q", contactSrc.histSource, wantHist)
 	}

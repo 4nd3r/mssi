@@ -121,8 +121,17 @@ func (c contact) pathString() string {
 }
 
 // prefixHex is the displayed 6-byte public key prefix (uppercase hex), the same
-// width meshcore-cli prints.
+// 12-character identifier shown in listings and used as a display-name
+// fallback.
 func (c contact) prefixHex() string { return strings.ToUpper(hex.EncodeToString(c.Pub[:6])) }
+
+// displayName returns the contact's name, or its key prefix when it has none.
+func (c contact) displayName() string {
+	if c.Name != "" {
+		return c.Name
+	}
+	return c.prefixHex()
+}
 
 func (c contact) prefix6() [6]byte {
 	var p [6]byte
@@ -1007,7 +1016,7 @@ func (a *App) channelRef(idx int) string {
 func (a *App) channelName(idx int) string {
 	for _, c := range a.channels {
 		if c.Idx == idx {
-			return c.Name
+			return c.displayName()
 		}
 	}
 	return fmt.Sprintf("chan%d", idx)
@@ -1016,7 +1025,7 @@ func (a *App) channelName(idx int) string {
 func (a *App) contactName(prefix [6]byte) string {
 	for _, c := range a.contacts {
 		if c.prefix6() == prefix {
-			return c.Name
+			return c.displayName()
 		}
 	}
 	return strings.ToUpper(hex.EncodeToString(prefix[:]))

@@ -6,11 +6,6 @@ package main
 
 import "encoding/hex"
 
-// legacyContactStatePrefix is the historical persisted state ID prefix for
-// contacts seen only by their 6-byte prefix. Keep it unchanged so existing
-// state files still load.
-const legacyContactStatePrefix = "dm:"
-
 // sourceKey identifies a conversation without any slot key.
 type sourceKey struct {
 	kind   string
@@ -84,7 +79,7 @@ func (a *App) sourceForContact(c contact) *source {
 		a.rememberSource(src)
 		return src
 	}
-	src := &source{target: a.contactTarget(c.prefix6(), c.Name)}
+	src := &source{target: a.contactTarget(c.prefix6(), c.displayName())}
 	a.loadSourceState(src, hex.EncodeToString(c.Pub[:]))
 	return src
 }
@@ -101,7 +96,7 @@ func (a *App) sourceForContactPrefix(prefix [6]byte) *source {
 		return src
 	}
 	src := &source{target: a.contactTarget(prefix, a.contactName(prefix))}
-	a.loadSourceState(src, legacyContactStatePrefix+hex.EncodeToString(prefix[:]))
+	a.loadSourceState(src, "contact:"+hex.EncodeToString(prefix[:]))
 	return src
 }
 
