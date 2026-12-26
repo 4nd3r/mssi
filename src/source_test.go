@@ -31,15 +31,15 @@ func TestSourceLookupReusesAndRegisters(t *testing.T) {
 	}
 
 	c := app.contacts[0]
-	dm := app.sourceForDM(c.prefix6())
-	if dm == nil || app.sources[dmSourceKey(c.prefix6())] != dm {
-		t.Fatal("DM source was not created and registered")
+	contactSrc := app.sourceForContactPrefix(c.prefix6())
+	if contactSrc == nil || app.sources[contactSourceKey(c.prefix6())] != contactSrc {
+		t.Fatal("contact source was not created and registered")
 	}
-	if again := app.sourceForDM(c.prefix6()); again != dm {
-		t.Fatal("DM source was recreated")
+	if again := app.sourceForContactPrefix(c.prefix6()); again != contactSrc {
+		t.Fatal("contact source was recreated")
 	}
-	if again := app.sourceForContact(c); again != dm {
-		t.Fatal("sourceForContact returned a different DM source")
+	if again := app.sourceForContact(c); again != contactSrc {
+		t.Fatal("sourceForContact returned a different contact source")
 	}
 }
 
@@ -72,12 +72,12 @@ func TestClosedNonManualSourceRebindsAndPreservesTranscript(t *testing.T) {
 func TestUnknownSourceHistoryPersists(t *testing.T) {
 	app, _ := stateApp(t)
 	prefix := [6]byte{0xde, 0xad, 0xbe, 0xef, 0x01, 0x02}
-	dm := app.sourceForDM(prefix)
-	wantDM := "dm:" + hex.EncodeToString(prefix[:])
-	if dm.histSource != wantDM {
-		t.Fatalf("unknown DM histSource = %q, want %q", dm.histSource, wantDM)
+	contactSrc := app.sourceForContactPrefix(prefix)
+	wantHist := legacyContactStatePrefix + hex.EncodeToString(prefix[:])
+	if contactSrc.histSource != wantHist {
+		t.Fatalf("unknown contact histSource = %q, want %q", contactSrc.histSource, wantHist)
 	}
-	app.addMsgSrc(dm, &message{Timestamp: 100, Sender: "unknown", Message: "hello"})
+	app.addMsgSrc(contactSrc, &message{Timestamp: 100, Sender: "unknown", Message: "hello"})
 
 	ch := app.sourceForChannel(7)
 	if ch.histSource != "channel:7" {
@@ -88,9 +88,9 @@ func TestUnknownSourceHistoryPersists(t *testing.T) {
 	next := testApp()
 	next.dirs = app.dirs
 	next.devKey = app.devKey
-	gotDM := next.sourceForDM(prefix)
-	if len(gotDM.lines) != 1 || gotDM.lines[0].msg.Message != "hello" {
-		t.Fatalf("reloaded unknown DM lines = %q", gotDM.texts())
+	gotContact := next.sourceForContactPrefix(prefix)
+	if len(gotContact.lines) != 1 || gotContact.lines[0].msg.Message != "hello" {
+		t.Fatalf("reloaded unknown contact lines = %q", gotContact.texts())
 	}
 	gotCh := next.sourceForChannel(7)
 	if len(gotCh.lines) != 1 || gotCh.lines[0].msg.Message != "chan hello" {

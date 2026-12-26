@@ -1,7 +1,7 @@
 // Raw RX-log processing (PUSH_CODE_LOG_RX_DATA): every packet this radio heard,
 // including duplicates the device later drops. Channel texts are decrypted with
-// the channel PSKs; this is where repeats, scope labels and DM ACK packets are
-// learned.
+// the channel PSKs; this is where repeats, scope labels and contact ACK packets
+// are learned.
 package main
 
 import (
@@ -98,8 +98,8 @@ func (a *App) trackSent(key chanKey, l *line) {
 	a.sentAt[key] = uint32(time.Now().Unix())
 }
 
-// markAck ties an expected ACK to the echoed line of our DM. If an ACK was
-// already seen, the line is marked immediately.
+// markAck ties an expected ACK to the echoed line of our contact message. If an
+// ACK was already seen, the line is marked immediately.
 func (a *App) markAck(l *line, code uint32) {
 	if l == nil || l.msg == nil {
 		return
@@ -128,11 +128,12 @@ func (a *App) markAck(l *line, code uint32) {
 	a.pendingAck[code] = l
 }
 
-// ackConfirmed handles PUSH_CODE_SEND_CONFIRMED for one of our DMs.
+// ackConfirmed handles PUSH_CODE_SEND_CONFIRMED for one of our contact
+// messages.
 func (a *App) ackConfirmed(code uint32) { a.ackSeen(code) }
 
-// ackSeen marks the pending DM line for an ACK code, or remembers the code as
-// early when its line has not been created yet.
+// ackSeen marks the pending contact line for an ACK code, or remembers the code
+// as early when its line has not been created yet.
 func (a *App) ackSeen(code uint32) {
 	if l, ok := a.pendingAck[code]; ok {
 		delete(a.pendingAck, code)
@@ -180,7 +181,8 @@ func (a *App) rxLog(r companion.Response) {
 	}
 }
 
-// ackRx marks a DM as ACKed when an ACK packet for it is heard in the RX log.
+// ackRx marks a contact message as ACKed when an ACK packet for it is heard in
+// the RX log.
 func (a *App) ackRx(pkt *meshcore.Packet) {
 	if code, ok := ackCode(pkt); ok {
 		a.ackSeen(code)

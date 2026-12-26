@@ -91,12 +91,12 @@ func TestReadMessagesSkipsNullEntries(t *testing.T) {
 	}
 }
 
-// TestMessageConfirmFieldPersists: plain DM chat own lines store the evidence
+// TestMessageConfirmFieldPersists: plain contact chat own lines store the evidence
 // fields that can confirm them so they stay dim after reload; request echoes
 // without a confirmation path omit the list.
 func TestMessageConfirmFieldPersists(t *testing.T) {
 	app, src := stateApp(t)
-	app.slots[1].target = &target{kind: dmKind, name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[1].target = &target{kind: contactKind, name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.addMsg(1, &message{
 		Timestamp: 1700000000, Sender: "me", Message: "hi", Own: true,
 		Confirm: []string{confirmAck},
@@ -114,7 +114,7 @@ func TestMessageConfirmFieldPersists(t *testing.T) {
 	}
 	got := reloadState(t, app, src)
 	if !got.slots[1].lines[0].unconfirmed() {
-		t.Fatal("plain DM chat must still be unconfirmed after reload")
+		t.Fatal("plain contact chat must still be unconfirmed after reload")
 	}
 	if got.slots[1].lines[1].unconfirmed() {
 		t.Fatal("request echo must not be unconfirmed after reload")
@@ -138,11 +138,11 @@ func TestConfirmEvidenceAny(t *testing.T) {
 	}
 	ack := &message{Own: true, Confirm: []string{confirmAck}}
 	if !line(ack).unconfirmed() {
-		t.Fatal("unacked DM chat must be unconfirmed")
+		t.Fatal("unacked contact chat must be unconfirmed")
 	}
 	ack.Ack = true
 	if line(ack).unconfirmed() {
-		t.Fatal("ACK must confirm DM chat")
+		t.Fatal("ACK must confirm contact chat")
 	}
 	reply := &message{Own: true, Confirm: []string{confirmReply}}
 	if !line(reply).unconfirmed() {
@@ -485,7 +485,7 @@ func fakeCompanion(t *testing.T) (*Link, func() [][]byte) {
 				mu.Unlock()
 				switch {
 				case len(f.Data) > 0 && f.Data[0] == companion.CmdSendTxtMsg:
-					// DM sends are answered with the 10-byte SENT frame.
+					// contact sends are answered with the 10-byte SENT frame.
 					sent := []byte{companion.RespSent, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 					dev.Write(mustFrame(companion.FrameTypeIncoming, sent))
 				case len(f.Data) > 0 && f.Data[0] == companion.CmdSyncNextMessage:
@@ -798,7 +798,7 @@ func TestRequestLinesPersist(t *testing.T) {
 	key := pub(9)
 	app.self = "me"
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
-	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	app.slots[1].target = &target{kind: contactKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
 	app.slots[1].mode = modeRequest
 	app.slots[1].lines = nil
 	src := hex.EncodeToString(key[:])

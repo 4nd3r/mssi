@@ -235,7 +235,7 @@ func smokeHandle(cmd []byte, st *smokeState, events *smokeEvents) [][]byte {
 			return [][]byte{smokeFrame(p)}
 		}
 		return [][]byte{smokeFrame([]byte{0x0A})}
-	case 0x02: // CMD_SEND_TXT_MSG (DM)
+	case 0x02: // CMD_SEND_TXT_MSG (contact message)
 		tag := uint32(0x11223344)
 		st.ackTag = tag
 		st.ackAt = time.Now().Add(400 * time.Millisecond)

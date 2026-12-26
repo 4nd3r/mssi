@@ -220,7 +220,7 @@ func TestIncomingUnscopedChannel(t *testing.T) {
 	}
 }
 
-func TestDMAck(t *testing.T) {
+func TestContactAck(t *testing.T) {
 	app := testApp()
 	l := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "hi bob"})
 	app.markAck(l, 42)
@@ -240,7 +240,7 @@ func TestDMAck(t *testing.T) {
 	}
 }
 
-func TestDMAckBeforeEchoLine(t *testing.T) {
+func TestContactAckBeforeEchoLine(t *testing.T) {
 	app := testApp()
 	app.ackConfirmed(7) // arrives before the send reply creates the line
 	l := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "hi bob"})
@@ -348,25 +348,25 @@ func TestCtrlSNoopOutsideChannels(t *testing.T) {
 		t.Fatal("control slot must not cycle scopes")
 	}
 
-	app.slots[3].target = &target{kind: "dm", name: "bob"}
+	app.slots[3].target = &target{kind: "contact", name: "bob"}
 	app.cur = 3
 	app.handleKey(tcell.NewEventKey(tcell.KeyCtrlS, 0, 0))
 	if app.slots[3].scope != "" {
-		t.Fatal("DM slot must not cycle scopes")
+		t.Fatal("contact slot must not cycle scopes")
 	}
 }
 
-func TestIncomingDMHasNoPathMeta(t *testing.T) {
+func TestIncomingContactHasNoPathMeta(t *testing.T) {
 	app := testApp()
 	app.contacts = []contact{{Name: "bob", Pub: pub(3)}}
 	app.contactMessage([6]byte{3, 3, 3, 3, 3, 3}, 1700000000, meshcore.MakePathLen(1, 2), companion.TxtTypePlain, "hi")
 	if l := app.slots[1].lines[0]; l.meta() != "" || l.msg.Reps != 0 {
-		t.Fatalf("flood DM meta/reps = %q/%d, want no path meta", l.meta(), l.msg.Reps)
+		t.Fatalf("flood contact meta/reps = %q/%d, want no path meta", l.meta(), l.msg.Reps)
 	}
 
 	app.contactMessage([6]byte{3, 3, 3, 3, 3, 3}, 1700000100, 0xFF, companion.TxtTypePlain, "bye")
 	if l := app.slots[1].lines[1]; l.meta() != "" || l.msg.Reps != 0 {
-		t.Fatalf("direct DM meta/reps = %q/%d, want no path meta", l.meta(), l.msg.Reps)
+		t.Fatalf("direct contact meta/reps = %q/%d, want no path meta", l.meta(), l.msg.Reps)
 	}
 }
 
@@ -398,9 +398,9 @@ func TestPromptScopeLabel(t *testing.T) {
 	}
 }
 
-// DM slots show the contact's outbound path at the right edge: prefixes,
+// contact slots show the contact's outbound path at the right edge: prefixes,
 // 0HOP for a zero-hop path, FLOOD when the path is unknown (flood).
-func TestPromptDMPath(t *testing.T) {
+func TestPromptContactPath(t *testing.T) {
 	scr := tcell.NewSimulationScreen("UTF-8")
 	scr.Init()
 	scr.SetSize(40, 3)
@@ -413,7 +413,7 @@ func TestPromptDMPath(t *testing.T) {
 		{Name: "far", Pub: pub(4)}, // path unknown -> flood
 	}
 
-	app.slots[1].target = &target{kind: "dm", name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[1].target = &target{kind: "contact", name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.cur = 1
 	app.render()
 	if bar := rows(scr)[2]; !strings.HasSuffix(bar, "AA,BB") {
@@ -426,13 +426,13 @@ func TestPromptDMPath(t *testing.T) {
 		}
 	}
 
-	app.slots[1].target = &target{kind: "dm", name: "near", prefix: [6]byte{3, 3, 3, 3, 3, 3}}
+	app.slots[1].target = &target{kind: "contact", name: "near", prefix: [6]byte{3, 3, 3, 3, 3, 3}}
 	app.render()
 	if bar := rows(scr)[2]; !strings.HasSuffix(bar, "0HOP") {
 		t.Fatalf("bar = %q, want 0HOP", bar)
 	}
 
-	app.slots[1].target = &target{kind: "dm", name: "far", prefix: [6]byte{4, 4, 4, 4, 4, 4}}
+	app.slots[1].target = &target{kind: "contact", name: "far", prefix: [6]byte{4, 4, 4, 4, 4, 4}}
 	app.render()
 	if bar := rows(scr)[2]; !strings.HasPrefix(bar, "1 far>") || !strings.HasSuffix(bar, "FLOOD") {
 		t.Fatalf("bar = %q, want FLOOD for an unknown path", bar)

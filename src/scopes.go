@@ -30,7 +30,7 @@ func (a *App) effectiveChannelScope(chIdx int) string {
 }
 
 // promptInfo is the rightmost non-activity text: the channel's scope, or a
-// DM contact's outbound path ("" when the path is unknown/flood).
+// contact's outbound path ("" when the path is unknown/flood).
 func (a *App) promptInfo(s *slot) string {
 	t := s.target
 	if t == nil {
@@ -39,7 +39,7 @@ func (a *App) promptInfo(s *slot) string {
 	switch t.kind {
 	case channelKind:
 		return a.scopeFor(s)
-	case dmKind:
+	case contactKind:
 		if c, ok := a.contactByPrefix(t.prefix); ok {
 			return c.pathString()
 		}
@@ -48,7 +48,7 @@ func (a *App) promptInfo(s *slot) string {
 }
 
 // scopeFor is the scope label for a slot, prefixed with "!" when the session
-// override differs from the channel default. DMs have no scope.
+// override differs from the channel default. Contacts have no scope.
 func (a *App) scopeFor(s *slot) string {
 	t := s.target
 	if t == nil || t.kind != channelKind {

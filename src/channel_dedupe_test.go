@@ -307,7 +307,7 @@ func TestConsecutiveDedupeOwnSendEvidenceLater(t *testing.T) {
 // Dedupe works across every source type, including request-mode lines.
 func TestConsecutiveDedupeRequestMode(t *testing.T) {
 	app := testApp()
-	app.slots[1].target = &target{kind: "dm", name: "rpt", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[1].target = &target{kind: "contact", name: "rpt", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 
 	app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "!login", Own: true})
 	app.addMsg(1, &message{Timestamp: 101, Sender: "me", Message: "!login", Own: true})

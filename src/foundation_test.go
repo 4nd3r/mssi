@@ -169,7 +169,7 @@ func TestUpdateQueuePreservesOrder(t *testing.T) {
 }
 
 // TestChatLineFormat pins the single chat-line formatter used by messages,
-// channel notifications and DM fallbacks.
+// channel notifications and contact fallbacks.
 func TestChatLineFormat(t *testing.T) {
 	clock := fmtTime(time.Unix(1700000000, 0))
 	if got, want := chatLine(1700000000, "bob", "hello"), clock+" bob hello"; got != want {

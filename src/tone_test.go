@@ -216,9 +216,9 @@ func TestPromptTones(t *testing.T) {
 	}
 }
 
-// TestDMPromptTones: the contact name is the normal title; the slot key and
+// TestContactPromptTones: the contact name is the normal title; the slot key and
 // "> " mode symbol are bright.
-func TestDMPromptTones(t *testing.T) {
+func TestContactPromptTones(t *testing.T) {
 	scr := tcell.NewSimulationScreen("UTF-8")
 	if err := scr.Init(); err != nil {
 		t.Fatal(err)
@@ -226,7 +226,7 @@ func TestDMPromptTones(t *testing.T) {
 	scr.SetSize(40, 3)
 	app := testApp()
 	app.scr = scr
-	app.slots[3].target = &target{kind: "dm", name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[3].target = &target{kind: "contact", name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.cur = 3
 	app.render()
 
@@ -306,8 +306,9 @@ func TestIncomingObserverMetaDim(t *testing.T) {
 	}
 }
 
-// TestDMWithoutHopsNotDimmed: received DMs have no path meta but are not dimmed.
-func TestDMWithoutHopsNotDimmed(t *testing.T) {
+// TestContactWithoutHopsNotDimmed: received contact messages have no path meta
+// but are not dimmed.
+func TestContactWithoutHopsNotDimmed(t *testing.T) {
 	scr := tcell.NewSimulationScreen("UTF-8")
 	if err := scr.Init(); err != nil {
 		t.Fatal(err)
@@ -315,12 +316,12 @@ func TestDMWithoutHopsNotDimmed(t *testing.T) {
 	scr.SetSize(40, 3)
 	app := testApp()
 	app.scr = scr
-	app.slots[1].target = &target{kind: "dm", name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[1].target = &target{kind: "contact", name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.cur = 1
 	app.addMsg(1, &message{Timestamp: 1000, Sender: "bob", Message: "hi"})
 	app.render()
 	if attrsAt(scr, 13, 0)&tcell.AttrDim != 0 {
-		t.Error("DM line without hops must not be dim")
+		t.Error("contact line without hops must not be dim")
 	}
 }
 
@@ -376,9 +377,10 @@ func TestOwnChannelUnconfirmedDimmed(t *testing.T) {
 	}
 }
 
-// TestOwnDMChatUnconfirmedDimmed: a plain DM chat send to a companion or room
-// server is dimmed until its ACK arrives; CLI/request lines are not dimmed.
-func TestOwnDMChatUnconfirmedDimmed(t *testing.T) {
+// TestOwnContactChatUnconfirmedDimmed: a plain contact chat send to a companion
+// or room server is dimmed until its ACK arrives; CLI/request lines are not
+// dimmed.
+func TestOwnContactChatUnconfirmedDimmed(t *testing.T) {
 	scr := tcell.NewSimulationScreen("UTF-8")
 	if err := scr.Init(); err != nil {
 		t.Fatal(err)
@@ -386,17 +388,17 @@ func TestOwnDMChatUnconfirmedDimmed(t *testing.T) {
 	scr.SetSize(40, 3)
 	app := testApp()
 	app.scr = scr
-	app.slots[1].target = &target{kind: dmKind, name: "room", prefix: [6]byte{4, 4, 4, 4, 4, 4}}
+	app.slots[1].target = &target{kind: contactKind, name: "room", prefix: [6]byte{4, 4, 4, 4, 4, 4}}
 	app.cur = 1
 	l := app.addMsg(1, &message{
 		Timestamp: 1000, Sender: "me", Message: "hi", Own: true, Confirm: []string{confirmAck},
 	})
 	app.render()
 	if attrsAt(scr, 9, 0)&tcell.AttrDim == 0 || attrsAt(scr, 9, 0)&tcell.AttrBold != 0 {
-		t.Error("sender of an unconfirmed DM chat must be dim, not bright")
+		t.Error("sender of an unconfirmed contact chat must be dim, not bright")
 	}
 	if attrsAt(scr, 12, 0)&tcell.AttrDim == 0 {
-		t.Error("body of an unconfirmed DM chat must be dim")
+		t.Error("body of an unconfirmed contact chat must be dim")
 	}
 
 	app.markAck(l, 7)
@@ -421,7 +423,7 @@ func TestOwnDMChatUnconfirmedDimmed(t *testing.T) {
 		Timestamp: 1001, Sender: "me", Message: "!status", Own: true,
 		Confirm: []string{confirmReply},
 	})
-	app.slots[1].target = &target{kind: dmKind, name: "room", prefix: [6]byte{4, 4, 4, 4, 4, 4}}
+	app.slots[1].target = &target{kind: contactKind, name: "room", prefix: [6]byte{4, 4, 4, 4, 4, 4}}
 	app.slots[1].lines = []*line{req}
 	app.render()
 	if attrsAt(scr, 12, 0)&tcell.AttrDim == 0 {
@@ -575,7 +577,7 @@ func TestListFavoriteTones(t *testing.T) {
 	app.contacts = []contact{{Name: "bob", Pub: pub(2), Type: advTypeChat, Flags: contactFlagFavourite}}
 	app.scopes = &scopeConfig{manual: []string{"020202020202"}}
 	app.applyManual()
-	app.slots[4].target = &target{kind: "dm", name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[4].target = &target{kind: "contact", name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.command("l")
 	app.render()
 

@@ -32,7 +32,7 @@ func TestWriteAtomicRemovesTempOnRenameError(t *testing.T) {
 func TestSetContactPath(t *testing.T) {
 	app := testApp()
 	app.contacts = []contact{{Name: "rep", Pub: pub(2)}}
-	app.slots[1].target = &target{kind: "dm", name: "rep", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[1].target = &target{kind: "contact", name: "rep", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.cur = 1
 
 	var raw [64]byte
@@ -68,7 +68,7 @@ func TestSetLocalPathNoChangeSilent(t *testing.T) {
 	app := testApp()
 	app.contacts = []contact{{Name: "rep", Pub: pub(2)}}
 	prefix := [6]byte{2, 2, 2, 2, 2, 2}
-	app.slots[1].target = &target{kind: dmKind, name: "rep", prefix: prefix}
+	app.slots[1].target = &target{kind: contactKind, name: "rep", prefix: prefix}
 
 	app.setLocalPath(prefix, outPathUnknown, nil) // FLOOD -> FLOOD
 	if got := app.slots[1].texts(); len(got) != 0 {
@@ -114,7 +114,7 @@ func TestPathUpdatedPush(t *testing.T) {
 	app := testApp()
 	app.link = link
 	app.contacts = []contact{{Name: "rep", Pub: pub(2)}}
-	app.slots[1].target = &target{kind: dmKind, name: "rep", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[1].target = &target{kind: contactKind, name: "rep", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.cur = 1
 
 	app.handlePush(companion.Response{

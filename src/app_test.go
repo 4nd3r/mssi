@@ -17,7 +17,7 @@ func TestSlotKeys(t *testing.T) {
 	// Letter slots are displayed uppercase but selected by the letter key in
 	// either case.
 	app := testApp()
-	app.slots[11].target = &target{kind: "dm", name: "bob"}
+	app.slots[11].target = &target{kind: "contact", name: "bob"}
 	app.handleKey(tcell.NewEventKey(tcell.KeyRune, 'Q', tcell.ModAlt))
 	if app.cur != 11 {
 		t.Fatal("alt+shift+Q must select the Q slot")
@@ -207,7 +207,7 @@ func TestListDedupes(t *testing.T) {
 
 func TestCtrlDClosesSlot(t *testing.T) {
 	app := testApp()
-	app.slots[2].target = &target{kind: "dm", name: "bob"}
+	app.slots[2].target = &target{kind: "contact", name: "bob"}
 	app.slots[2].lines = []*line{{text: "hi"}}
 	app.slots[2].activity = true
 	app.cur = 2
@@ -251,7 +251,7 @@ func TestOpenShortPrefix(t *testing.T) {
 	app.command("o 01")
 	found := false
 	for i := 1; i < len(app.slots); i++ {
-		if tg := app.slots[i].target; tg != nil && tg.kind == "dm" {
+		if tg := app.slots[i].target; tg != nil && tg.kind == "contact" {
 			if tg.name != "alice" {
 				t.Fatalf("opened %q, want alice", tg.name)
 			}
@@ -273,12 +273,12 @@ func TestOpenShortPrefix(t *testing.T) {
 	}
 	n := 0
 	for i := 1; i < len(app.slots); i++ {
-		if app.slots[i].target != nil && app.slots[i].target.kind == "dm" {
+		if app.slots[i].target != nil && app.slots[i].target.kind == "contact" {
 			n++
 		}
 	}
 	if n != 1 {
-		t.Fatalf("reopen duplicated the contact: %d dm slots", n)
+		t.Fatalf("reopen duplicated the contact: %d contact slots", n)
 	}
 }
 
@@ -319,7 +319,7 @@ func TestPrompt(t *testing.T) {
 		t.Fatalf("channel prompt = %q", got)
 	}
 
-	app.slots[3].target = &target{kind: "dm", name: "bob", prefix: [6]byte{0x02, 0x02, 0x02, 0x02, 0x02, 0x02}}
+	app.slots[3].target = &target{kind: "contact", name: "bob", prefix: [6]byte{0x02, 0x02, 0x02, 0x02, 0x02, 0x02}}
 	app.cur = 3
 	if got := app.prompt(); got != "3 bob> " {
 		t.Fatalf("contact prompt = %q", got)
@@ -499,11 +499,11 @@ func TestListSlotsCommand(t *testing.T) {
 	app.slots[1].target = &target{kind: "channel", name: "Public", chIdx: 0} // unscoped
 	app.slots[2].target = &target{kind: "channel", name: "mesh", chIdx: 1}   // device default
 	app.contacts = []contact{{Name: "bob", Pub: pub(2)}, {Name: "carol", Pub: pub(3)}}
-	app.slots[4].target = &target{kind: "dm", name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[4].target = &target{kind: "contact", name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.slots[5].target = &target{kind: "channel", name: "KVLT", chIdx: 2} // ctrl+s override
 	app.slots[5].scope = "#tallinn"
 	app.slots[5].scopeSet = true
-	app.slots[11].target = &target{kind: "dm", name: "carol", prefix: [6]byte{3, 3, 3, 3, 3, 3}}
+	app.slots[11].target = &target{kind: "contact", name: "carol", prefix: [6]byte{3, 3, 3, 3, 3, 3}}
 
 	id := channelID(app.channels[0])
 	app.command("o")
@@ -557,7 +557,7 @@ func TestListMetaOrder(t *testing.T) {
 	app.contacts = []contact{{Name: "bob", Pub: pub(2), Flags: 1}}
 	app.scopes = &scopeConfig{manual: []string{"020202020202"}}
 	app.applyManual()
-	app.slots[11].target = &target{kind: "dm", name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[11].target = &target{kind: "contact", name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.command("l")
 	lines := app.slots[0].lines
 	l := lines[len(lines)-1]
@@ -580,7 +580,7 @@ func TestListSlotsKeyboardOrder(t *testing.T) {
 	}
 	keys := []int{22, 13, 11, 10, 1} // S E Q 0 1
 	for i, slot := range keys {
-		app.slots[slot].target = &target{kind: "dm", name: app.contacts[i].Name, prefix: [6]byte{byte(i + 1), byte(i + 1), byte(i + 1), byte(i + 1), byte(i + 1), byte(i + 1)}}
+		app.slots[slot].target = &target{kind: "contact", name: app.contacts[i].Name, prefix: [6]byte{byte(i + 1), byte(i + 1), byte(i + 1), byte(i + 1), byte(i + 1), byte(i + 1)}}
 	}
 	app.command("o")
 	got := app.slots[0].texts()[1:]
@@ -592,9 +592,9 @@ func TestListSlotsKeyboardOrder(t *testing.T) {
 	}
 }
 
-// A DM retry is a new packet (the attempt byte changes the payload), so the
-// device delivers it again; the consecutive duplicate merges into the first
-// line, counts in dup and ignores the duplicate's meta and timestamp.
+// A contact send retry is a new packet (the attempt byte changes the payload),
+// so the device delivers it again; the consecutive duplicate merges into the
+// first line, counts in dup and ignores the duplicate's meta and timestamp.
 func TestContactMessageDedupesRetries(t *testing.T) {
 	app := testApp()
 	app.contacts = []contact{{Name: "malmi", Pub: pub(3)}}
@@ -809,7 +809,7 @@ func TestOpenTypeFilter(t *testing.T) {
 	}
 	app.cur = 0
 	app.command("or rep")
-	if app.cur == 0 || app.slots[app.cur].target == nil || app.slots[app.cur].target.kind != dmKind ||
+	if app.cur == 0 || app.slots[app.cur].target == nil || app.slots[app.cur].target.kind != contactKind ||
 		app.slots[app.cur].target.name != "rep" {
 		t.Fatalf("or rep opened %+v", app.slots[app.cur].target)
 	}

@@ -3,13 +3,13 @@
 Terminal client for **MeshCore companion** radios over USB serial, TCP, or BLE.
 
 `mssi` reads contacts, channels and messages from a companion, shows channel and
-DM conversations, sends text, and can follow the same channel traffic on a
+contact conversations, sends text, and can follow the same channel traffic on a
 MeshCore MQTT observer broker. It is an irssi-like window client:
 
 | feature | behaviour |
 |---|---|
 | control slot | one slot for commanding the companion, plus 36 data slots selected with `alt`+key |
-| slots | channel and DM slots bind on demand or when non-manual traffic arrives |
+| slots | channel and contact slots bind on demand or when non-manual traffic arrives |
 | styling | colourless and terminal-native, bold/dim only |
 
 ## Build and run
@@ -57,7 +57,7 @@ are untested; testing is limited to daily use by the operator (ES5KVLT).
 | `ctrl+w` | delete the word before the cursor |
 | `ctrl+s` | cycle the channel scope (session override) |
 | `ctrl+e` | cycle input mode: chat → request → command (rooms/companions), request ↔ command (repeaters/sensors), or app commands ↔ companion CLI (control) |
-| `ctrl+d` | close the current channel/DM slot (unless pinned) |
+| `ctrl+d` | close the current channel/contact slot (unless pinned) |
 | `ctrl+q` | quit from any stage, including connection and startup reads; SIGTERM uses the same path |
 
 ## Single instance
@@ -150,8 +150,8 @@ requires one match. `nc` and `nr`/`nu`/`nm`/`ns` reject names over 31 bytes and
 
 | slot | modes | starts in | cycle |
 |---|---|---|---|
-| room or companion DM | `> ` chat, `! ` request, `# ` command | `> ` | chat → request → command → chat |
-| repeater or sensor DM | `! ` request, `# ` command | `! ` | request ↔ command |
+| room or user contact | `> ` chat, `! ` request, `# ` command | `> ` | chat → request → command → chat |
+| repeater or sensor contact | `! ` request, `# ` command | `! ` | request ↔ command |
 | control slot | `> ` app commands, `# ` companion CLI | `> ` | toggle |
 
 | prefix | mode | sends | notes |
@@ -300,8 +300,8 @@ stable sorted key order. Optional fields are omitted when zero/false/nil.
 
 | JSON field | meaning |
 |---|---|
-| `ack` | our DM was ACKed |
-| `confirm` | evidence fields that can confirm an own send; any one clears the dim: `["obs","reps"]` for channel chat, `["ack"]` for plain DM chat, `["reply"]` for reply-capable request echoes; omitted when none are possible |
+| `ack` | our contact message was ACKed |
+| `confirm` | evidence fields that can confirm an own send; any one clears the dim: `["obs","reps"]` for channel chat, `["ack"]` for plain contact chat, `["reply"]` for reply-capable request echoes; omitted when none are possible |
 | `dup` | sender timestamps of additional consecutive identical messages merged into this line; absent = one occurrence |
 | `message` | message body text |
 | `obs` | MQTT observer count |
@@ -357,7 +357,7 @@ The control slot has no key or title: its prompt is just `> ` or `# `, plus
 |---|---|
 | activity keys | unread slots (`2,3`, with control shown as `~`) |
 | channel scope | `#tartu`, `!#ee` for a `ctrl+s` session override, or bare `!` when overridden to unscoped |
-| DM out-path | `FLOOD` when unknown/reset, `0HOP` for a known zero-hop path, or hop prefixes (`72BBA4,63AE1C`) |
+| contact out-path | `FLOOD` when unknown/reset, `0HOP` for a known zero-hop path, or hop prefixes (`72BBA4,63AE1C`) |
 
 Once more than half the input budget is used, the remaining-bytes counter appears
 inline after the cursor (at end `abc 72`, with the cursor on `b` `ab72c`). The
@@ -367,11 +367,11 @@ These budgets are deliberately stricter than the firmware's 160-byte limit so th
 
 | slot | input budget |
 |---|---|
-| DM (room, repeater or sensor too) | 153 bytes |
+| contact (room, repeater or sensor too) | 153 bytes |
 | channel | `153 - len(node name)` bytes (146 for `ES5KVLT`) |
 
-Every data slot (channel and DM, in all modes: chat `> `, command `# `, request
-`! `) uses the same line layout:
+Every data slot (channel and contact, in all modes: chat `> `, command `# `,
+request `! `) uses the same line layout:
 
 ```
 HH:MM:SS name message                                       meta
@@ -386,9 +386,9 @@ longer than a row breaks at the row edge instead of leaving the header alone.
 The right-aligned message meta sits on the first row with the timestamp and name
 and carries what is known; chat meta is always drawn dim. Our own channel chat
 lines stay dimmed as a whole until a repeat or MQTT observer confirms the send;
-our own plain DM chat lines (companion/user and room server) stay dimmed until
-the ACK arrives. Request-mode echoes that expect a reply stay dimmed until a
-matching reply arrives. CLI commands, local/no-air requests (`!help`, `!logout`,
+our own plain contact chat lines (companion/user and room server) stay dimmed
+until the ACK arrives. Request-mode echoes that expect a reply stay dimmed until
+a matching reply arrives. CLI commands, local/no-air requests (`!help`, `!logout`,
 local `!path` forms) and refused requests have no `confirm` list and are never
 dimmed.
 
@@ -408,7 +408,7 @@ Right-aligned on the first wrapped row. Order `<n>x`, `<n>o`, `<n>r`,
 | field | meaning | source |
 |---|---|---|
 | `<n>x` | consecutive identical messages from the same sender merged into this line (`2x` = two, one plus the number of entries in `dup`), absent = one | consecutive dedupe |
-| `A` | our DM was ACKed (only own DMs) | send reply's expected ACK matched by `PUSH_CODE_SEND_CONFIRMED` or an ACK packet in the RX log |
+| `A` | our contact message was ACKed (only own contact messages) | send reply's expected ACK matched by `PUSH_CODE_SEND_CONFIRMED` or an ACK packet in the RX log |
 | `<n>o` | MQTT observer count: one per new observer per packet key, including duplicate message occurrences; same observer on same packet key counts once | broker, `direction: rx` only |
 | `<n>r` | copies of a channel message this radio heard: received copies start at `1r` from the first copy | RX log; own sends via `sentChan` |
 | `<scope>` | region label (`#tartu`, hex transport code) or nothing when unscoped | packet transport code, recomputed per known region |
@@ -420,8 +420,8 @@ idle for ten minutes are forgotten.
 Only repeats are shown, not hops. For channel messages `1r` means one copy was
 heard by this radio and `2r`, `3r`, … count further copies regardless of route;
 absent `r` means no RX copy was observed (for example a broker-only message
-showing `1o`). DM repeats require the ECDH private key, so DMs show only ACK
-meta.
+showing `1o`). Contact repeats require the ECDH private key, so contacts show
+only ACK meta.
 
 Dedupe applies to every source type, including chat, request echoes, replies and
 local errors. Only consecutive messages with the same sender and content merge;
@@ -496,7 +496,7 @@ scopes, listing/opening, message dedupe/persistence, MQTT parsing and the paho
 callback path. `-race` is part of the workflow. The pty smoke test
 (`smoke_test.go`, built with the `smoke` tag — see `make smoke`) drives the
 real binary against a fake companion: startup logs, sends, scope set/send/clear,
-queued messages, DM ACK, listings, manual/pinned slots, CLI passthrough,
+queued messages, contact ACK, listings, manual/pinned slots, CLI passthrough,
 history. The MQTT integration
 test replays a captured observer stream from a local fake broker through the
 real paho connection path, so it also stays offline. BLE tests use fake BlueZ
@@ -510,7 +510,7 @@ bus. Tests never touch the real XDG directories.
 | channels and contacts | add/remove channels and contacts with `nc`, `nr`/`nu`/`nm`/`ns` and `r`/`rX`, and toggle favourite with `ff`. There is no UI or command for editing names, keys, types or other fields; use [meshcore-cli](https://github.com/meshcore-dev/meshcore-cli). Advert/delete pushes reload the contact list for listings and new opens, but existing slots keep their names and history (overwritten or renamed contacts are not reconciled) |
 | BLE pairing and device selection | `mssi` connects only to the specified already-paired MAC; it does not list or select devices, pair or handle PINs. Pair with `bluetoothctl` first |
 | reconnect | no reconnect and no advert/notification UI. If the link dies the client logs `link closed` and exits |
-| DM observers/repeats | need the ECDH private key, which `mssi` does not export |
+| Contact observers/repeats | need the ECDH private key, which `mssi` does not export |
 | receive time | no local receive time. The sender timestamp is shown and stored |
 | long packets | packets that do not fit the companion's 176-byte serial frame can miss RX-log metadata (scope and repeats) |
 | scrollback | terminal scrollback and mouse-wheel scrolling are not supported: `mssi` uses the alternate screen and full-screen redraw. Use `PgUp`/`PgDn` to scroll the transcript. Mouse input is not captured, so native terminal selection and copy/paste work normally |

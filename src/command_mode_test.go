@@ -10,7 +10,7 @@ import (
 
 // Repeaters and sensors default to request mode; rooms and companions default
 // to chat.
-func TestDMCommandDefaults(t *testing.T) {
+func TestContactCommandDefaults(t *testing.T) {
 	app := testApp()
 	app.contacts = []contact{
 		{Name: "rep", Pub: pub(2), Type: advTypeRepeater},
@@ -28,7 +28,7 @@ func TestDMCommandDefaults(t *testing.T) {
 		{app.contacts[3], modeChat},
 	} {
 		app.cur = 0
-		app.openDM(tc.c)
+		app.openContact(tc.c)
 		if got := app.slots[app.cur].mode; got != tc.want {
 			t.Fatalf("%s: mode = %v, want %v", tc.c.Name, got, tc.want)
 		}
@@ -41,7 +41,7 @@ func TestCtrlSpaceTogglesMode(t *testing.T) {
 		{Name: "room", Pub: pub(4), Type: advTypeRoom},
 		{Name: "rep", Pub: pub(2), Type: advTypeRepeater},
 	}
-	app.openDM(app.contacts[0]) // room opens in slot 1, focused, in chat mode
+	app.openContact(app.contacts[0]) // room opens in slot 1, focused, in chat mode
 	if got := app.prompt(); got != "1 room> " {
 		t.Fatalf("chat prompt = %q", got)
 	}
@@ -60,7 +60,7 @@ func TestCtrlSpaceTogglesMode(t *testing.T) {
 
 	// A repeater starts in request mode; ctrl+e cycles request <-> CLI.
 	app.cur = 0
-	app.openDM(app.contacts[1])
+	app.openContact(app.contacts[1])
 	if app.slots[app.cur].mode != modeRequest {
 		t.Fatal("repeater must start in request mode")
 	}
@@ -95,7 +95,7 @@ func TestCtrlSpaceTogglesMode(t *testing.T) {
 
 // The TXT type sent to the companion follows the mode: PLAIN for chat,
 // CLI_COMMAND for companion commands, CLI_DATA for everything else.
-func TestDMSendTxtType(t *testing.T) {
+func TestContactSendTxtType(t *testing.T) {
 	app, cmds := scopeTestApp(t) // fake companion that answers SENT
 	app.contacts = []contact{
 		{Name: "chat", Pub: pub(5), Type: advTypeChat},
@@ -108,7 +108,7 @@ func TestDMSendTxtType(t *testing.T) {
 		if command {
 			mode = modeCLI
 		}
-		app.slots[1].target = &target{kind: "dm", name: c.Name, prefix: c.prefix6()}
+		app.slots[1].target = &target{kind: "contact", name: c.Name, prefix: c.prefix6()}
 		app.slots[1].mode = mode
 		before := len(cmds())
 		app.send(1, "hi")
@@ -133,9 +133,9 @@ func TestDMSendTxtType(t *testing.T) {
 	}
 }
 
-// TestDMSendIgnoresChannelObservers: a DM send must not pick up observer counts
-// keyed by channel 0 at the same timestamp, sender and text.
-func TestDMSendIgnoresChannelObservers(t *testing.T) {
+// TestContactSendIgnoresChannelObservers: a contact send must not pick up
+// observer counts keyed by channel 0 at the same timestamp, sender and text.
+func TestContactSendIgnoresChannelObservers(t *testing.T) {
 	app, cmds := scopeTestApp(t)
 	now := time.Now().Unix()
 	app.observers = make(map[chanKey]map[string]bool)
@@ -145,7 +145,7 @@ func TestDMSendIgnoresChannelObservers(t *testing.T) {
 	}
 	app.self = "me"
 	app.contacts = []contact{{Name: "bob", Pub: pub(5), Type: advTypeChat}}
-	app.slots[1].target = &target{kind: dmKind, name: "bob", prefix: [6]byte{5, 5, 5, 5, 5, 5}}
+	app.slots[1].target = &target{kind: contactKind, name: "bob", prefix: [6]byte{5, 5, 5, 5, 5, 5}}
 	app.cur = 1
 
 	app.send(1, "hi")
@@ -153,17 +153,17 @@ func TestDMSendIgnoresChannelObservers(t *testing.T) {
 	drainPost(t, app)
 	last := app.slots[1].lines[len(app.slots[1].lines)-1]
 	if last.msg == nil || last.msg.Obs != 0 {
-		t.Fatalf("DM observer count = %+v, want 0", last.msg)
+		t.Fatalf("contact observer count = %+v, want 0", last.msg)
 	}
 }
 
-// Own channel chat expects obs/reps evidence, plain DM chat expects acked, and
-// CLI commands have no confirmation path.
+// Own channel chat expects obs/reps evidence, plain contact chat expects ACKed,
+// and CLI commands have no confirmation path.
 func TestSendMarksConfirmExpectation(t *testing.T) {
 	app, cmds := scopeTestApp(t)
 	app.self = "me"
 	app.contacts = []contact{{Name: "chat", Pub: pub(5), Type: advTypeChat}}
-	app.slots[1].target = &target{kind: dmKind, name: "chat", prefix: [6]byte{5, 5, 5, 5, 5, 5}}
+	app.slots[1].target = &target{kind: contactKind, name: "chat", prefix: [6]byte{5, 5, 5, 5, 5, 5}}
 	app.cur = 1
 
 	app.send(1, "hi")
@@ -200,7 +200,7 @@ func TestSendMarksConfirmExpectation(t *testing.T) {
 func TestPromptCommandModeSuffix(t *testing.T) {
 	app := testApp()
 	app.contacts = []contact{{Name: "bob", Pub: pub(2), Type: advTypeChat}}
-	app.openDM(app.contacts[0])
+	app.openContact(app.contacts[0])
 	app.slots[1].mode = modeCLI
 	app.cur = 1
 	if got := app.prompt(); !strings.HasSuffix(got, "# ") {
@@ -212,15 +212,16 @@ func TestPromptCommandModeSuffix(t *testing.T) {
 	}
 }
 
-// Closing and reopening a DM slot resets its input mode to the contact default.
-func TestDMCommandModeResetsOnCloseReopen(t *testing.T) {
+// Closing and reopening a contact slot resets its input mode to the contact
+// default.
+func TestContactCommandModeResetsOnCloseReopen(t *testing.T) {
 	app := testApp()
 	app.contacts = []contact{
 		{Name: "room", Pub: pub(4), Type: advTypeRoom},
 		{Name: "rep", Pub: pub(2), Type: advTypeRepeater},
 	}
 
-	app.openDM(app.contacts[0])
+	app.openContact(app.contacts[0])
 	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl)) // chat -> request
 	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl)) // request -> command
 	if app.slots[app.cur].mode != modeCLI {
@@ -228,21 +229,21 @@ func TestDMCommandModeResetsOnCloseReopen(t *testing.T) {
 	}
 	app.closeSlot(app.cur)
 	app.cur = 0
-	app.openDM(app.contacts[0])
+	app.openContact(app.contacts[0])
 	if got := app.slots[app.cur].mode; got != modeChat {
 		t.Fatalf("reopened room mode = %d, want chat", got)
 	}
 
 	app.closeSlot(app.cur)
 	app.cur = 0
-	app.openDM(app.contacts[1])
+	app.openContact(app.contacts[1])
 	if got := app.slots[app.cur].mode; got != modeRequest {
 		t.Fatalf("repeater initial mode = %d, want request", got)
 	}
 	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl)) // request -> CLI
 	app.closeSlot(app.cur)
 	app.cur = 0
-	app.openDM(app.contacts[1])
+	app.openContact(app.contacts[1])
 	if got := app.slots[app.cur].mode; got != modeRequest {
 		t.Fatalf("reopened repeater mode = %d, want request", got)
 	}

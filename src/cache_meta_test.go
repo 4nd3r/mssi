@@ -37,18 +37,18 @@ func TestCacheMetaChannel(t *testing.T) {
 	_ = entry
 }
 
-// TestCacheMetaDM: same for a DM pulled from the queue.
-func TestCacheMetaDM(t *testing.T) {
+// TestCacheMetaContact: same for a contact pulled from the queue.
+func TestCacheMetaContact(t *testing.T) {
 	app := testApp()
 	prefix := [6]byte{3, 3, 3, 3, 3, 3}
 	app.contactMessageFrom(prefix, 1000, outPathUnknown, companion.TxtTypePlain, "hi", true)
 	var l *line
 	for i := 1; i < len(app.slots); i++ {
-		if t := app.slots[i].target; t != nil && t.kind == dmKind {
+		if t := app.slots[i].target; t != nil && t.kind == contactKind {
 			l = app.slots[i].lines[len(app.slots[i].lines)-1]
 		}
 	}
 	if l == nil || !l.msg.Queue || l.meta() != "Q" {
-		t.Fatalf("queued DM meta = %v", l)
+		t.Fatalf("queued contact meta = %v", l)
 	}
 }

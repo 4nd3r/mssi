@@ -86,7 +86,7 @@ func TestCloseSlotRetainsSourceState(t *testing.T) {
 	app := testApp()
 	app.channels = []chanInfo{{Idx: 1, Name: "KVLT"}}
 	app.slots[1].target = &target{kind: channelKind, name: "KVLT", chIdx: 1}
-	app.slots[2].target = &target{kind: dmKind, name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[2].target = &target{kind: contactKind, name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.cur = 2
 	l := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "hi"})
 	key := chanKey{ch: 1, ts: 100, sender: "me", text: textKey("hi")}

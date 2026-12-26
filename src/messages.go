@@ -26,7 +26,7 @@ const (
 // marshaled JSON has a stable sorted key order for external tools. Optional
 // fields are omitted when zero/false/nil.
 type message struct {
-	// Ack marks our DM was ACKed.
+	// Ack marks that our contact message was ACKed.
 	Ack bool `json:"ack,omitempty"`
 	// Confirm lists the message fields that confirm this own send: any one
 	// becoming true or non-zero clears the pending dim. Empty when no
@@ -55,8 +55,8 @@ type message struct {
 	Reps int `json:"reps,omitempty"`
 	// Scope is the region label the message was sent/heard on, if any.
 	Scope string `json:"scope,omitempty"`
-	// Sender is the sender nick (channel), contact name (DM) or our node name
-	// (own echo); omitted when empty.
+	// Sender is the sender nick (channel), contact name (contact message) or our
+	// node name (own echo); omitted when empty.
 	Sender string `json:"sender,omitempty"`
 	// Timestamp is Unix seconds: send time for our echo, remote sender time
 	// for incoming messages. It is the first timestamp of a merged line.

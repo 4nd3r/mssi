@@ -12,23 +12,24 @@ func typeRune(app *App, r rune) {
 	app.handleKey(tcell.NewEventKey(tcell.KeyRune, r, 0))
 }
 
-// TestInputLimit: DM/CLI repeat-visible budget is 153 bytes; a channel body
-// budget is 153 - len(node name) for the "<name>: " prefix; control has none.
+// TestInputLimit: contact/CLI repeat-visible budget is 153 bytes; a channel
+// body budget is 153 - len(node name) for the "<name>: " prefix; control has
+// none.
 func TestInputLimit(t *testing.T) {
 	app := testApp()
 	app.self = "ES5KVLT" // 7 bytes
 	app.slots[1].target = &target{kind: channelKind, name: "mesh"}
-	app.slots[2].target = &target{kind: dmKind, name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
-	app.slots[3].target = &target{kind: dmKind, name: "room", prefix: [6]byte{3, 3, 3, 3, 3, 3}}
+	app.slots[2].target = &target{kind: contactKind, name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[3].target = &target{kind: contactKind, name: "room", prefix: [6]byte{3, 3, 3, 3, 3, 3}}
 
 	if got := app.inputLimitFor(1); got != 146 {
 		t.Errorf("channel limit = %d, want 146 (153-len(name))", got)
 	}
 	if got := app.inputLimitFor(2); got != 153 {
-		t.Errorf("dm limit = %d, want 153 (RX-log visible)", got)
+		t.Errorf("contact limit = %d, want 153 (RX-log visible)", got)
 	}
 	if got := app.inputLimitFor(3); got != 153 {
-		t.Errorf("room dm limit = %d, want 153", got)
+		t.Errorf("room contact limit = %d, want 153", got)
 	}
 	if got := app.inputLimitFor(0); got != noInputLimit {
 		t.Errorf("control limit = %d, want %d (none)", got, noInputLimit)
@@ -61,7 +62,7 @@ func TestInputCounter(t *testing.T) {
 	app.defScope = "#ee"
 	app.slots[1].target = &target{kind: channelKind, name: "mesh"}
 	app.slots[2].target = &target{kind: channelKind, name: "other"}
-	app.slots[3].target = &target{kind: dmKind, name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[3].target = &target{kind: contactKind, name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.cur = 1
 	app.slots[2].activity = true
 
@@ -111,14 +112,14 @@ func TestInputCounter(t *testing.T) {
 		t.Fatalf("empty input must hide the counter: %q", bar)
 	}
 
-	// DM: 153-byte budget; 77 bytes used leaves 76.
+	// contact: 153-byte budget; 77 bytes used leaves 76.
 	app.slots[2].activity = false
 	app.cur = 3
 	app.input = []rune(strings.Repeat("a", 77))
 	app.curPos = len(app.input)
 	app.render()
 	if bar := rows(scr)[2]; !strings.HasPrefix(bar, "3 bob> "+strings.Repeat("a", 77)+" 76") {
-		t.Fatalf("dm bar = %q, want remaining 76", bar)
+		t.Fatalf("contact bar = %q, want remaining 76", bar)
 	}
 
 	// Control: never a counter.
@@ -194,15 +195,15 @@ func TestInputLimiter(t *testing.T) {
 		t.Fatalf("2-byte rune should fit at 144/146: %d", inputBytes(app.input))
 	}
 
-	// DM budget 153 (RX-log visible).
-	app.slots[2].target = &target{kind: dmKind, name: "bob"}
+	// contact budget 153 (RX-log visible).
+	app.slots[2].target = &target{kind: contactKind, name: "bob"}
 	app.cur = 2
 	app.input = []rune(strings.Repeat("x", 153))
 	app.curPos = 153
 	typeRune(app, 'y')
 	typeRune(app, 'z')
 	if inputBytes(app.input) != 153 {
-		t.Fatalf("dm input = %d, want 153", inputBytes(app.input))
+		t.Fatalf("contact input = %d, want 153", inputBytes(app.input))
 	}
 
 	// Control has no limit.
@@ -291,7 +292,7 @@ func TestInputBinds(t *testing.T) {
 
 func TestSubmitBlocksSameSecondRepeat(t *testing.T) {
 	app := testApp()
-	app.slots[1].target = &target{kind: dmKind, name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[1].target = &target{kind: contactKind, name: "bob", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 	app.slots[1].lastSendSec = uint32(time.Now().Unix())

@@ -1,9 +1,15 @@
-// Conversations (sources) and their bindings to keyboard slots: channel and DM
-// transcripts exist independently of visible slots; slots just show a source.
+// Conversations (sources) and their bindings to keyboard slots: channel and
+// contact transcripts exist independently of visible slots; slots just show a
+// source.
 
 package main
 
 import "encoding/hex"
+
+// legacyContactStatePrefix is the historical persisted state ID prefix for
+// contacts seen only by their 6-byte prefix. Keep it unchanged so existing
+// state files still load.
+const legacyContactStatePrefix = "dm:"
 
 // sourceKey identifies a conversation without any slot key.
 type sourceKey struct {
@@ -23,8 +29,8 @@ func channelSourceKey(idx int) sourceKey {
 	return sourceKey{kind: channelKind, chIdx: idx}
 }
 
-func dmSourceKey(prefix [6]byte) sourceKey {
-	return sourceKey{kind: dmKind, prefix: prefix}
+func contactSourceKey(prefix [6]byte) sourceKey {
+	return sourceKey{kind: contactKind, prefix: prefix}
 }
 
 func (a *App) sourceMap() map[sourceKey]*source {
@@ -41,7 +47,7 @@ func (a *App) rememberSource(src *source) {
 		return
 	}
 	key := src.target.sourceKey()
-	if key.kind != channelKind && key.kind != dmKind {
+	if key.kind != channelKind && key.kind != contactKind {
 		return
 	}
 	a.sourceMap()[key] = src
@@ -73,29 +79,29 @@ func (a *App) sourceForChannel(idx int) *source {
 
 // sourceForContact returns the source for a known contact.
 func (a *App) sourceForContact(c contact) *source {
-	key := dmSourceKey(c.prefix6())
+	key := contactSourceKey(c.prefix6())
 	if src := a.findSource(key); src != nil {
 		a.rememberSource(src)
 		return src
 	}
-	src := &source{target: a.dmTarget(c.prefix6(), c.Name)}
+	src := &source{target: a.contactTarget(c.prefix6(), c.Name)}
 	a.loadSourceState(src, hex.EncodeToString(c.Pub[:]))
 	return src
 }
 
-// sourceForDM returns the source for a contact prefix, using the contact list
-// when available.
-func (a *App) sourceForDM(prefix [6]byte) *source {
+// sourceForContactPrefix returns the source for a contact prefix, using the
+// contact list when available.
+func (a *App) sourceForContactPrefix(prefix [6]byte) *source {
 	if c, ok := a.contactByPrefix(prefix); ok {
 		return a.sourceForContact(c)
 	}
-	key := dmSourceKey(prefix)
+	key := contactSourceKey(prefix)
 	if src := a.findSource(key); src != nil {
 		a.rememberSource(src)
 		return src
 	}
-	src := &source{target: a.dmTarget(prefix, a.contactName(prefix))}
-	a.loadSourceState(src, "dm:"+hex.EncodeToString(prefix[:]))
+	src := &source{target: a.contactTarget(prefix, a.contactName(prefix))}
+	a.loadSourceState(src, legacyContactStatePrefix+hex.EncodeToString(prefix[:]))
 	return src
 }
 
@@ -151,7 +157,7 @@ func (a *App) sourceManual(src *source) bool {
 	switch src.target.kind {
 	case channelKind:
 		return a.manualChannel(src.target.chIdx)
-	case dmKind:
+	case contactKind:
 		if c, ok := a.contactByPrefix(src.target.prefix); ok {
 			return a.manualPrefix(c.prefix6())
 		}

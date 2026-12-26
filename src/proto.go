@@ -254,7 +254,7 @@ func (a *App) Init() error {
 			continue
 		}
 		// Channels get no slot at startup: one is opened when a message
-		// arrives or when the user opens it with "o", like a DM.
+		// arrives or when the user opens it with "o", like a contact.
 		a.channels = append(a.channels, chanInfo{Idx: i, Name: ch.Name, PSK: entry.PSK, Hash: entry.Hash})
 	}
 	a.finishRead(channelsRead, levelInfo, "mesh", "%s",
@@ -381,8 +381,8 @@ func (a *App) hasContactPub(pub [32]byte) bool {
 	return false
 }
 
-// rfRequest serializes a request-mode RF request with channel/DM sends so a
-// temporary flood scope override cannot leak into the request.
+// rfRequest serializes a request-mode RF request with channel/contact sends so
+// a temporary flood scope override cannot leak into the request.
 func (a *App) rfRequest(payload []byte, timeout time.Duration, accept ...byte) (result, error) {
 	a.sendMu.Lock()
 	defer a.sendMu.Unlock()
@@ -415,7 +415,7 @@ func (a *App) send(i int, text string) {
 	switch t.kind {
 	case channelKind:
 		plan = a.planSendScope(t.chIdx)
-	case dmKind:
+	case contactKind:
 		// Command mode (#) sends CLI text like meshcore-cli: CLI_COMMAND to a
 		// companion, CLI_DATA to repeaters, rooms and sensors. Chat mode (>)
 		// sends a plain message. Request mode (!) never reaches send().
@@ -475,7 +475,7 @@ func (a *App) send(i int, text string) {
 			_, err = a.link.Request(companion.SendChannelTxtMsgCommand{
 				TxtType: companion.TxtTypePlain, ChannelIdx: byte(t.chIdx), SenderTimestamp: ts, Text: text,
 			}.ToBytes(), 20*time.Second, companion.RespOk, companion.RespSent, companion.RespErr)
-		case dmKind:
+		case contactKind:
 			res, e := a.link.Request(companion.SendTxtMsgCommand{
 				TxtType: txtType, Attempt: 0, PubKeyPrefix: t.prefix, SenderTimestamp: ts, Text: text,
 			}.ToBytes(), 20*time.Second, companion.RespSent, companion.RespErr)
@@ -506,7 +506,7 @@ func (a *App) send(i int, text string) {
 				if hasSent {
 					a.checkSentFlood(t.prefix, sr)
 				}
-				a.logDebug("send", "dm=%X ts=%d text=%q", t.prefix[:], ts, text)
+				a.logDebug("send", "contact=%X ts=%d text=%q", t.prefix[:], ts, text)
 			}
 			var key chanKey
 			m := &message{
@@ -520,7 +520,7 @@ func (a *App) send(i int, text string) {
 				key = chanKey{ch: t.chIdx, ts: ts, sender: a.self, text: textKey(text)}
 				m.Obs = a.observerCount(key)
 				m.Confirm = []string{confirmObs, confirmReps}
-			case t.kind == dmKind && txtType == companion.TxtTypePlain:
+			case t.kind == contactKind && txtType == companion.TxtTypePlain:
 				m.Confirm = []string{confirmAck}
 			}
 			l, merged := a.addMsgSrcMerged(src, m)
@@ -537,7 +537,7 @@ func (a *App) send(i int, text string) {
 					rec.skipMeta = true
 					a.attachChanLine(rec, l, true)
 				}
-			case dmKind:
+			case contactKind:
 				if hasAckTag {
 					a.markAck(l, ackTag)
 				}
@@ -945,16 +945,16 @@ func (a *App) contactByPrefix(prefix [6]byte) (contact, bool) {
 	return contact{}, false
 }
 
-// contactMessage handles a live DM delivery.
+// contactMessage handles a live contact delivery.
 func (a *App) contactMessage(prefix [6]byte, ts uint32, pathLen byte, txtType byte, text string) {
 	a.contactMessageFrom(prefix, ts, pathLen, txtType, text, false)
 }
 
 func (a *App) contactMessageFrom(prefix [6]byte, ts uint32, pathLen byte, txtType byte, text string, fromCache bool) {
-	a.logDebug("mesh", "delivery dm=%X ts=%d path=%d type=%d text=%q",
+	a.logDebug("mesh", "delivery contact=%X ts=%d path=%d type=%d text=%q",
 		prefix[:], ts, pathLen, txtType, shortText(replyText(txtType, text)))
 	text = replyText(txtType, text)
-	src := a.sourceForDM(prefix)
+	src := a.sourceForContactPrefix(prefix)
 	if i := a.autoBindSource(src); i < 0 && !a.sourceManual(src) {
 		a.logWarn("mesh", "no free slot: %s", chatLine(ts, a.contactName(prefix), text))
 	}
@@ -966,8 +966,9 @@ func (a *App) contactMessageFrom(prefix [6]byte, ts uint32, pathLen byte, txtTyp
 	})
 }
 
-// replyText cleans an incoming DM: CLI replies (TXT_TYPE_CLI_DATA) carry the
-// CLI "> " prompt prefix whichever node type sent them.
+// replyText cleans an incoming contact message: CLI replies
+// (TXT_TYPE_CLI_DATA) carry the CLI "> " prompt prefix whichever node type sent
+// them.
 func replyText(txtType byte, text string) string {
 	if txtType == companion.TxtTypeCLIData {
 		return strings.TrimPrefix(text, "> ")

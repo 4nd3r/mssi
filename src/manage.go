@@ -271,7 +271,7 @@ func (a *App) removeEntry(e listEntry) {
 		return
 	}
 
-	c := e.dm
+	c := e.contact
 	keyHex := strings.ToUpper(hex.EncodeToString(c.Pub[:]))
 	kind := contactTypeName(c.Type)
 	a.logInfo("mesh", "removed %s %s %s", kind, keyHex, c.Name)
@@ -320,7 +320,7 @@ func (a *App) favoriteCommand(arg string) {
 		a.printList(matches)
 		return
 	}
-	c := matches[0].dm
+	c := matches[0].contact
 	keyHex := strings.ToUpper(hex.EncodeToString(c.Pub[:]))
 	var newFlags byte
 	go func() {

@@ -114,7 +114,7 @@ func TestListingShowsManual(t *testing.T) {
 	}
 }
 
-// TestManualContact: same for a manual DM contact.
+// TestManualContact: same for a manual contact.
 func TestManualContact(t *testing.T) {
 	app := testApp()
 	app.contacts = listTestApp().contacts
@@ -123,13 +123,13 @@ func TestManualContact(t *testing.T) {
 
 	prefix := [6]byte{1, 1, 1, 1, 1, 1}
 	app.contactMessage(prefix, 1000, 0xFF, companion.TxtTypePlain, "hi")
-	src := app.findSource(dmSourceKey(prefix))
+	src := app.findSource(contactSourceKey(prefix))
 	if src == nil {
-		t.Fatal("manual DM created no background source")
+		t.Fatal("manual contact created no background source")
 	}
 	for j := 1; j < len(app.slots); j++ {
-		if tg := app.slots[j].target; tg != nil && tg.kind == dmKind && tg.prefix == prefix {
-			t.Fatalf("manual DM bound to visible slot %d", j)
+		if tg := app.slots[j].target; tg != nil && tg.kind == contactKind && tg.prefix == prefix {
+			t.Fatalf("manual contact bound to visible slot %d", j)
 		}
 	}
 	if len(src.lines) != 1 {
@@ -144,7 +144,7 @@ func TestManualContact(t *testing.T) {
 	app2.applyManual()
 	j := -1
 	for k := 1; k < len(app2.slots); k++ {
-		if t := app2.slots[k].target; t != nil && t.kind == "dm" {
+		if t := app2.slots[k].target; t != nil && t.kind == "contact" {
 			j = k
 		}
 	}
@@ -222,7 +222,7 @@ func TestManualTrafficDoesNotReserveKeys(t *testing.T) {
 	}
 	if len(app.slots[app.cur].lines) == 0 || app.slots[app.cur].lines[0].msg == nil ||
 		app.slots[app.cur].lines[0].msg.Message != "yo" {
-		t.Fatalf("buffered manual DM message lost: %q", app.slots[app.cur].texts())
+		t.Fatalf("buffered manual contact message lost: %q", app.slots[app.cur].texts())
 	}
 }
 
@@ -232,7 +232,7 @@ func TestManualTrafficDoesNotReserveKeys(t *testing.T) {
 func TestFullSlotsKeepTrafficInSource(t *testing.T) {
 	app := listTestApp()
 	for i := 1; i < len(app.slots); i++ {
-		app.setSlotSource(i, &target{kind: dmKind, name: "dummy", prefix: [6]byte{byte(i)}})
+		app.setSlotSource(i, &target{kind: contactKind, name: "dummy", prefix: [6]byte{byte(i)}})
 	}
 	app.channelMessage(0, 1000, 2, "bob: stored")
 	src := app.findSource(channelSourceKey(0))

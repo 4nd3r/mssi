@@ -39,11 +39,12 @@ func (a *App) inputLimitFor(i int) int {
 			return 0
 		}
 		return n
-	case dmKind:
-		// DM payload is 5 + text, padded to 16-byte blocks + 2-byte MAC; the
-		// packet fits the 176-byte RX frame up to a 155-byte text. The firmware
-		// accepts 160, but beyond 155 our flood copies stop being visible in
-		// the RX log. Use the repeat-visible budget for DMs too.
+	case contactKind:
+		// Contact payload is 5 + text, padded to 16-byte blocks + 2-byte MAC;
+		// the packet fits the 176-byte RX frame up to a 155-byte text. The
+		// firmware accepts 160, but beyond 155 our flood copies stop being
+		// visible in the RX log. Use the repeat-visible budget for contacts
+		// too.
 		return 153
 	}
 	return noInputLimit

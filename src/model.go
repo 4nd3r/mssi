@@ -22,7 +22,7 @@ import (
 const slotKeys = "`1234567890qwertyuiopasdfghjklzxcvbnm"
 
 type target struct {
-	kind   string // statusKind, channelKind or dmKind
+	kind   string // statusKind, channelKind or contactKind
 	name   string
 	chIdx  int
 	prefix [6]byte
@@ -39,7 +39,7 @@ const (
 const (
 	statusKind  = "status"  // the control slot
 	channelKind = "channel" // a MeshCore group channel
-	dmKind      = "dm"      // a direct conversation with a contact
+	contactKind = "contact" // a conversation with a contact
 )
 
 // contactFlagFavourite is the LSB of the contact flags byte.
@@ -128,7 +128,7 @@ func (l *line) meta() string {
 	return s
 }
 
-// source is a channel or DM conversation: the target identity and all
+// source is a channel or contact conversation: the target identity and all
 // persisted conversation state. Sources exist independently of keyboard slots;
 // a slot is only a user-facing binding to a source.
 type source struct {
@@ -194,9 +194,9 @@ type App struct {
 	channels    []chanInfo
 	maxChannels int // companion channel slots, from device info
 
-	manualChans map[int]bool      // companion channel indexes with "manual"
-	manualDMs   map[[32]byte]bool // contact public keys with "manual"
-	self        string
+	manualChans    map[int]bool      // companion channel indexes with "manual"
+	manualContacts map[[32]byte]bool // contact public keys with "manual"
+	self           string
 
 	quit    bool
 	dirty   bool
@@ -238,7 +238,7 @@ type App struct {
 	chanMeta       map[chanKey]*chanRec
 	observers      map[chanKey]map[string]bool // MQTT observers per channel message
 	observerAt     map[chanKey]uint32          // local unix time each observers key was added
-	pendingAck     map[uint32]*line            // our DM sends, so an ACK can be attached
+	pendingAck     map[uint32]*line            // our contact sends, so an ACK can be attached
 	earlyAck       map[uint32]bool             // ACKs seen before the echo line existed
 }
 

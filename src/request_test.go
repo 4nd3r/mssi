@@ -72,7 +72,7 @@ func waitPw(t *testing.T, ch chan string) []string {
 func TestRequestModePrompt(t *testing.T) {
 	app := testApp()
 	app.contacts = []contact{{Name: "rep", Pub: pub(2), Type: advTypeRepeater}}
-	app.openDM(app.contacts[0])
+	app.openContact(app.contacts[0])
 	if got := app.prompt(); got != "1 rep! " {
 		t.Fatalf("request prompt = %q", got)
 	}
@@ -97,7 +97,7 @@ func TestLoginDefaults(t *testing.T) {
 		app := testApp()
 		app.link = link
 		app.contacts = []contact{{Name: "node", Pub: pub(2), Type: typ}}
-		app.slots[1].target = &target{kind: dmKind, name: "node", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+		app.slots[1].target = &target{kind: contactKind, name: "node", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 		app.doLogin(app.slots[1], "", nil)
 		return pws
 	}
@@ -117,7 +117,7 @@ func TestLoginDefaults(t *testing.T) {
 	app := testApp()
 	app.link = link
 	app.contacts = []contact{{Name: "node", Pub: pub(2), Type: advTypeRepeater}}
-	app.slots[1].target = &target{kind: dmKind, name: "node", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[1].target = &target{kind: contactKind, name: "node", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.doLogin(app.slots[1], "sesam", nil)
 	if got := waitPw(t, pws); len(got) != 1 || got[0] != "sesam" {
 		t.Fatalf("explicit password = %q", got)
@@ -129,7 +129,7 @@ func TestLoginDefaults(t *testing.T) {
 func TestLateRequestReplyAutoOpensSlot(t *testing.T) {
 	app := testApp()
 	app.contacts = []contact{{Name: "rep", Pub: pub(2), Type: advTypeRepeater}}
-	app.openDM(app.contacts[0])
+	app.openContact(app.contacts[0])
 	app.closeSlot(1)
 	app.cur = 0
 	if app.slots[1].target != nil {
@@ -142,7 +142,7 @@ func TestLateRequestReplyAutoOpensSlot(t *testing.T) {
 		Data: companion.PushLoginSuccessResponse{PubKeyPrefix: prefix, HasServerInfo: true},
 	})
 	s := app.slots[1]
-	if s.target == nil || s.target.kind != dmKind || s.target.prefix != prefix {
+	if s.target == nil || s.target.kind != contactKind || s.target.prefix != prefix {
 		t.Fatalf("late reply reopened wrong slot: %+v", s.target)
 	}
 	if !s.activity {
@@ -166,11 +166,11 @@ func TestLateRequestReplyAutoOpensSlot(t *testing.T) {
 		Data: companion.PushLoginSuccessResponse{PubKeyPrefix: prefix, HasServerInfo: true},
 	})
 	for i := 1; i < len(app2.slots); i++ {
-		if tg := app2.slots[i].target; tg != nil && tg.kind == dmKind && tg.prefix == prefix {
+		if tg := app2.slots[i].target; tg != nil && tg.kind == contactKind && tg.prefix == prefix {
 			t.Fatalf("manual late reply bound slot %d", i)
 		}
 	}
-	src := app2.findSource(dmSourceKey(prefix))
+	src := app2.findSource(contactSourceKey(prefix))
 	if src == nil || len(src.lines) != 1 || !strings.Contains(src.lines[0].text, "rep login OK") {
 		t.Fatalf("manual late reply not stored in source: %+v", src)
 	}
@@ -188,7 +188,7 @@ func TestLoginResultNotes(t *testing.T) {
 		app := testApp()
 		app.link = link
 		app.contacts = []contact{{Name: "rep", Pub: pub(2), Type: advTypeRepeater}}
-		app.slots[1].target = &target{kind: dmKind, name: "rep", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+		app.slots[1].target = &target{kind: contactKind, name: "rep", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 		app.cur = 1
 
 		app.handlePush(companion.Response{
@@ -222,7 +222,7 @@ func TestLoginOnlyRepeatersRooms(t *testing.T) {
 	app := testApp()
 	app.link = link
 	app.contacts = []contact{{Name: "chat", Pub: pub(3), Type: advTypeChat}}
-	app.slots[1].target = &target{kind: dmKind, name: "chat", prefix: [6]byte{3, 3, 3, 3, 3, 3}}
+	app.slots[1].target = &target{kind: contactKind, name: "chat", prefix: [6]byte{3, 3, 3, 3, 3, 3}}
 	app.doLogin(app.slots[1], "", nil)
 	select {
 	case p := <-pws:
@@ -236,7 +236,7 @@ func TestLoginOnlyRepeatersRooms(t *testing.T) {
 
 // TestRequestEchoGoesToSlot: request mode echoes the canonical request name
 // ("!logout", not "!x") in the slot where it was typed, not in control. The
-// slot is not a DM target, so the handler warns without touching the link.
+// slot is not a contact target, so the handler warns without touching the link.
 func TestRequestEchoGoesToSlot(t *testing.T) {
 	app := testApp()
 	app.self = "me"
@@ -291,7 +291,7 @@ func TestRequestRepliesConfirmEchoes(t *testing.T) {
 	key := pub(9)
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
 	prefix := [6]byte{9, 9, 9, 9, 9, 9}
-	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: prefix}
+	app.slots[1].target = &target{kind: contactKind, name: "rpt", prefix: prefix}
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 
@@ -430,7 +430,7 @@ func TestFailedRequestClearsPendingConfirmation(t *testing.T) {
 	key := pub(9)
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
 	prefix := [6]byte{9, 9, 9, 9, 9, 9}
-	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: prefix}
+	app.slots[1].target = &target{kind: contactKind, name: "rpt", prefix: prefix}
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 
@@ -537,7 +537,7 @@ func TestLocalRequestsNotConfirmable(t *testing.T) {
 		{Name: "rpt", Pub: pub(9), Type: advTypeRepeater},
 		{Name: "chat", Pub: pub(3), Type: advTypeChat},
 	}
-	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	app.slots[1].target = &target{kind: contactKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 
@@ -548,7 +548,7 @@ func TestLocalRequestsNotConfirmable(t *testing.T) {
 	}
 
 	app.slots[1].lines = nil
-	app.slots[1].target = &target{kind: dmKind, name: "chat", prefix: [6]byte{3, 3, 3, 3, 3, 3}}
+	app.slots[1].target = &target{kind: contactKind, name: "chat", prefix: [6]byte{3, 3, 3, 3, 3, 3}}
 	app.runRequest(1, "l")
 	if l := app.slots[1].lines[0]; len(l.msg.Confirm) != 0 || l.unconfirmed() {
 		t.Fatalf("refused login must not carry confirm: %+v", l.msg)
@@ -611,7 +611,7 @@ func TestStatusTelemetrySends(t *testing.T) {
 	app.self = "me"
 	key := pub(9)
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
-	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	app.slots[1].target = &target{kind: contactKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 
@@ -650,7 +650,7 @@ func TestStatusTelemetryReplies(t *testing.T) {
 	app := testApp()
 	key := pub(9)
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
-	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	app.slots[1].target = &target{kind: contactKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
 	app.cur = 1
 	prefix := [6]byte{9, 9, 9, 9, 9, 9}
 
@@ -770,7 +770,7 @@ func TestAnonFloodDoesNotClearPath(t *testing.T) {
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater,
 		OutPathKnown: true, OutPathLen: 0}}
 	prefix := [6]byte{9, 9, 9, 9, 9, 9}
-	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: prefix}
+	app.slots[1].target = &target{kind: contactKind, name: "rpt", prefix: prefix}
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 
@@ -792,7 +792,7 @@ func TestRequestHelp(t *testing.T) {
 	app := testApp()
 	app.self = "me"
 	app.contacts = []contact{{Name: "rpt", Pub: pub(2), Type: advTypeRepeater}}
-	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
+	app.slots[1].target = &target{kind: contactKind, name: "rpt", prefix: [6]byte{2, 2, 2, 2, 2, 2}}
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 
@@ -876,7 +876,7 @@ func TestPathAdvert(t *testing.T) {
 	key := pub(2)
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
 	prefix := [6]byte{2, 2, 2, 2, 2, 2}
-	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: prefix}
+	app.slots[1].target = &target{kind: contactKind, name: "rpt", prefix: prefix}
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 
@@ -922,7 +922,7 @@ func TestPathDiscoveryZeroHopCanonical(t *testing.T) {
 	key := pub(9)
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
 	prefix := [6]byte{9, 9, 9, 9, 9, 9}
-	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: prefix}
+	app.slots[1].target = &target{kind: contactKind, name: "rpt", prefix: prefix}
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 
@@ -975,7 +975,7 @@ func TestRemainingRequestVerbsSend(t *testing.T) {
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater,
 		OutPathKnown: true, OutPathLen: meshcore.MakePathLen(2, 2),
 		OutPath: []byte{0xaa, 0xbb, 0xcc, 0xdd}}}
-	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	app.slots[1].target = &target{kind: contactKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 
@@ -1067,7 +1067,7 @@ func TestBinaryAndDiscoveryReplies(t *testing.T) {
 		{Name: "rpt", Pub: pub(9), Type: advTypeRepeater},
 		{Name: "alice", Pub: pub(0xaa), Type: advTypeChat},
 	}
-	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	app.slots[1].target = &target{kind: contactKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
 	app.cur = 1
 	prefix := [6]byte{9, 9, 9, 9, 9, 9}
 	app.pendingReqs = map[uint32]pendingRequest{
@@ -1198,7 +1198,7 @@ func TestPathCommands(t *testing.T) {
 	app.self = "me"
 	key := pub(9)
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
-	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	app.slots[1].target = &target{kind: contactKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 
@@ -1297,7 +1297,7 @@ func TestPathDiscoveryApplies(t *testing.T) {
 	key := pub(9)
 	app.contacts = []contact{{Name: "rpt", Pub: key, Type: advTypeRepeater}}
 	prefix := [6]byte{9, 9, 9, 9, 9, 9}
-	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: prefix}
+	app.slots[1].target = &target{kind: contactKind, name: "rpt", prefix: prefix}
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 
@@ -1374,7 +1374,7 @@ func TestBarePathUsage(t *testing.T) {
 	app := testApp()
 	app.self = "me"
 	app.contacts = []contact{{Name: "rpt", Pub: pub(9), Type: advTypeRepeater}}
-	app.slots[1].target = &target{kind: dmKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
+	app.slots[1].target = &target{kind: contactKind, name: "rpt", prefix: [6]byte{9, 9, 9, 9, 9, 9}}
 	app.slots[1].mode = modeRequest
 	app.cur = 1
 

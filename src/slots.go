@@ -45,7 +45,8 @@ func (a *App) restorePrompt(i int) {
 	}
 }
 
-// closeSlot unbinds a channel/DM slot; closing the focused slot returns to control.
+// closeSlot unbinds a channel/contact slot; closing the focused slot returns
+// to control.
 func (a *App) closeSlot(i int) {
 	if i <= 0 || i >= len(a.slots) || a.slots[i].pinned {
 		return
@@ -65,14 +66,14 @@ func (a *App) openChannel(idx int) {
 	a.focusSlot(i)
 }
 
-// dmSlot returns the visible slot for a contact, opening one if needed, without
-// moving focus.
-func (a *App) dmSlot(c contact) int {
+// contactSlot returns the visible slot for a contact, opening one if needed,
+// without moving focus.
+func (a *App) contactSlot(c contact) int {
 	return a.openSource(a.sourceForContact(c))
 }
 
-func (a *App) openDM(c contact) {
-	i := a.dmSlot(c)
+func (a *App) openContact(c contact) {
+	i := a.contactSlot(c)
 	if i < 0 {
 		a.logWarn("ui", "no free slot")
 		return
@@ -89,23 +90,23 @@ func (a *App) focusSlot(i int) {
 	a.dirty = true
 }
 
-// noChat reports whether a DM to prefix has no chat mode: repeaters and
-// sensors have no chat mode.
+// noChat reports whether a contact with the given prefix has no chat mode:
+// repeaters and sensors have no chat mode.
 func (a *App) noChat(prefix [6]byte) bool {
 	c, ok := a.contactByPrefix(prefix)
 	return ok && (c.Type == advTypeRepeater || c.Type == advTypeSensor)
 }
 
-// dmTarget builds the identity of a DM target. Input mode is view/session
-// state on the slot, initialised when the source is bound.
-func (a *App) dmTarget(prefix [6]byte, name string) *target {
-	return &target{kind: dmKind, name: name, prefix: prefix}
+// contactTarget builds the identity of a contact target. Input mode is
+// view/session state on the slot, initialised when the source is bound.
+func (a *App) contactTarget(prefix [6]byte, name string) *target {
+	return &target{kind: contactKind, name: name, prefix: prefix}
 }
 
 // defaultModeForTarget is the initial input mode for a newly bound slot:
 // repeaters and sensors start in request mode; rooms and companions in chat.
 func (a *App) defaultModeForTarget(t *target) int {
-	if t != nil && t.kind == dmKind {
+	if t != nil && t.kind == contactKind {
 		if c, ok := a.contactByPrefix(t.prefix); ok {
 			if c.Type == advTypeRepeater || c.Type == advTypeSensor {
 				return modeRequest
@@ -131,7 +132,7 @@ func (a *App) toggleMode() {
 		} else {
 			s.mode = modeCLI
 		}
-	case dmKind:
+	case contactKind:
 		if a.noChat(t.prefix) {
 			// repeaters/sensors: # <-> !
 			if s.mode == modeRequest {

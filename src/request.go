@@ -291,13 +291,13 @@ func (a *App) doHelp(s *slot) {
 	a.requestResultLines(c.prefix6(), requestHelpLines)
 }
 
-// doLogin starts a login for a DM slot's contact. Without a password argument
-// the default guest password is used: "" for repeaters (their guest password is
-// empty), "hello" for room servers (the firmware default ROOM_PASSWORD). Any
-// other password must be passed explicitly.
+// doLogin starts a login for the contact in a contact slot. Without a password
+// argument the default guest password is used: "" for repeaters (their guest
+// password is empty), "hello" for room servers (the firmware default
+// ROOM_PASSWORD). Any other password must be passed explicitly.
 func (a *App) doLogin(s *slot, password string, l *line) {
 	t := s.target
-	if t == nil || t.kind != dmKind {
+	if t == nil || t.kind != contactKind {
 		a.logWarn("ui", "login needs a contact slot")
 		return
 	}
@@ -347,7 +347,7 @@ func (a *App) doLogin(s *slot, password string, l *line) {
 // the slot is not a contact slot or the contact is unknown.
 func (a *App) requestContact(s *slot, what string) (contact, bool) {
 	t := s.target
-	if t == nil || t.kind != dmKind {
+	if t == nil || t.kind != contactKind {
 		a.logWarn("ui", "%s needs a contact slot", what)
 		return contact{}, false
 	}
@@ -843,7 +843,7 @@ func (a *App) requestResult(prefix [6]byte, text string) {
 // data-slot line in the contact's slot. A late reply opens the contact's slot
 // again (unless the contact is manual), so it is not missed.
 func (a *App) requestResultLines(prefix [6]byte, lines []string) {
-	src := a.sourceForDM(prefix)
+	src := a.sourceForContactPrefix(prefix)
 	if a.autoBindSource(src) < 0 && !a.sourceManual(src) {
 		for _, text := range lines {
 			a.logWarn("mesh", "no free slot: %s", text)

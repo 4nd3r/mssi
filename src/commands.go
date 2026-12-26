@@ -226,15 +226,15 @@ func filterEntries(es []listEntry, filter string) []listEntry {
 // listEntry is one row of the channel/contact listings: a channel or a
 // contact, with the columns shared by both.
 type listEntry struct {
-	key    string // slot key of the open visible slot, shown rightmost
-	name   string
-	letter string // U/R/M/S for contacts, C for channels
-	prefix string // 6-byte pubkey prefix or channel hash, uppercase hex
-	path   string // contacts only (channels have no out-path)
-	manual bool   // listed in the config "manual"
-	fav    bool   // favourite contact (flag F)
-	chIdx  int    // channel index, -1 for contacts
-	dm     contact
+	key     string // slot key of the open visible slot, shown rightmost
+	name    string
+	letter  string // U/R/M/S for contacts, C for channels
+	prefix  string // 6-byte pubkey prefix or channel hash, uppercase hex
+	path    string // contacts only (channels have no out-path)
+	manual  bool   // listed in the config "manual"
+	fav     bool   // favourite contact (flag F)
+	chIdx   int    // channel index, -1 for contacts
+	contact contact
 }
 
 // channelID is the channel's stand-in for a public key: the first 6 bytes of
@@ -270,14 +270,14 @@ func (a *App) contactEntries(cs []contact) []listEntry {
 		}
 		seen[c.Pub] = true
 		out = append(out, listEntry{
-			name:   c.Name,
-			letter: c.typeLetter(),
-			prefix: c.prefixHex(),
-			path:   c.pathString(),
-			manual: a.manualPrefix(c.prefix6()),
-			fav:    c.Flags&contactFlagFavourite != 0,
-			chIdx:  -1,
-			dm:     c,
+			name:    c.Name,
+			letter:  c.typeLetter(),
+			prefix:  c.prefixHex(),
+			path:    c.pathString(),
+			manual:  a.manualPrefix(c.prefix6()),
+			fav:     c.Flags&contactFlagFavourite != 0,
+			chIdx:   -1,
+			contact: c,
 		})
 	}
 	return out
@@ -314,7 +314,7 @@ func (a *App) listEntries(cmd string) []listEntry {
 // channel/contact.
 func (a *App) attachSlotKeys(es []listEntry) {
 	chKey := make(map[int]string)
-	dmKey := make(map[[6]byte]string)
+	contactKey := make(map[[6]byte]string)
 	for i := 1; i < len(a.slots); i++ {
 		s := a.slots[i]
 		if s.target == nil {
@@ -325,17 +325,17 @@ func (a *App) attachSlotKeys(es []listEntry) {
 			if _, ok := chKey[s.target.chIdx]; !ok {
 				chKey[s.target.chIdx] = slotKey(i)
 			}
-		case dmKind:
-			if _, ok := dmKey[s.target.prefix]; !ok {
-				dmKey[s.target.prefix] = slotKey(i)
+		case contactKind:
+			if _, ok := contactKey[s.target.prefix]; !ok {
+				contactKey[s.target.prefix] = slotKey(i)
 			}
 		}
 	}
 	for i := range es {
 		if es[i].chIdx >= 0 {
 			es[i].key = chKey[es[i].chIdx]
-		} else if es[i].dm.Name != "" || es[i].dm.Pub != [32]byte{} {
-			es[i].key = dmKey[es[i].dm.prefix6()]
+		} else if es[i].contact.Name != "" || es[i].contact.Pub != [32]byte{} {
+			es[i].key = contactKey[es[i].contact.prefix6()]
 		}
 	}
 }
@@ -416,7 +416,7 @@ func (a *App) openEntry(e listEntry) {
 		a.openChannel(e.chIdx)
 		return
 	}
-	a.openDM(e.dm)
+	a.openContact(e.contact)
 }
 
 // openEntries opens a single match; with several matches it prints them instead.
@@ -448,7 +448,7 @@ func (a *App) openConfiguredSlots() {
 		if e.chIdx >= 0 {
 			i = a.openSource(a.sourceForChannel(e.chIdx))
 		} else {
-			i = a.openSource(a.sourceForContact(e.dm))
+			i = a.openSource(a.sourceForContact(e.contact))
 		}
 		if i < 0 {
 			continue
@@ -463,7 +463,7 @@ func (a *App) manualChannel(idx int) bool { return a.manualChans[idx] }
 // manualPrefix reports a contact set to manual in the config, looked up by the 6-byte
 // prefix carried on the wire.
 func (a *App) manualPrefix(prefix [6]byte) bool {
-	for pub := range a.manualDMs {
+	for pub := range a.manualContacts {
 		var p [6]byte
 		copy(p[:], pub[:6])
 		if p == prefix {
@@ -493,10 +493,10 @@ func (a *App) applyManual() {
 			}
 			a.manualChans[e.chIdx] = true
 		} else {
-			if a.manualDMs == nil {
-				a.manualDMs = make(map[[32]byte]bool)
+			if a.manualContacts == nil {
+				a.manualContacts = make(map[[32]byte]bool)
 			}
-			a.manualDMs[e.dm.Pub] = true
+			a.manualContacts[e.contact.Pub] = true
 		}
 	}
 }

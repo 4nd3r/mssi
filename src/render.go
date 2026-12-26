@@ -126,7 +126,7 @@ func (a *App) drawBar(row, w int) {
 			if strings.HasPrefix(info, "!") {
 				infoTone = toneLight
 			}
-		case dmKind:
+		case contactKind:
 			infoTone = toneDark // the contact's out path
 		}
 	}
@@ -252,7 +252,7 @@ func (a *App) promptSegs() []seg {
 		add("-"+strconv.Itoa(s.off), toneNormal)
 	}
 	suffix := "> "
-	if s.target != nil && (s.target.kind == dmKind || s.target.kind == statusKind) {
+	if s.target != nil && (s.target.kind == contactKind || s.target.kind == statusKind) {
 		switch s.mode {
 		case modeCLI:
 			suffix = "# "

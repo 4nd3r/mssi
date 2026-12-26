@@ -182,7 +182,7 @@ func (a *App) handleKey(e *tcell.EventKey) {
 		a.historyMove(-1)
 	case tcell.KeyCtrlD:
 		if t := a.slots[a.cur].target; t != nil && !a.slots[a.cur].pinned &&
-			(t.kind == dmKind || t.kind == channelKind) {
+			(t.kind == contactKind || t.kind == channelKind) {
 			a.closeSlot(a.cur)
 		}
 	case tcell.KeyEnter:
