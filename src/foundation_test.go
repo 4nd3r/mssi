@@ -180,6 +180,59 @@ func TestChatLineFormat(t *testing.T) {
 	}
 }
 
+// showSignalScreen reports the first Show so a test can observe rendering
+// without reading the screen concurrently with the UI goroutine.
+type showSignalScreen struct {
+	tcell.Screen
+	shown chan struct{}
+}
+
+func (s *showSignalScreen) Show() {
+	s.Screen.Show()
+	select {
+	case s.shown <- struct{}{}:
+	default:
+	}
+}
+
+// TestRunRendersPendingState: logs written between Init and Run (such as
+// "INFO mqtt connecting ...") are painted before the event loop blocks,
+// without waiting for an input or link event.
+func TestRunRendersPendingState(t *testing.T) {
+	base := tcell.NewSimulationScreen("UTF-8")
+	if err := base.Init(); err != nil {
+		t.Fatal(err)
+	}
+	base.SetSize(60, 4)
+	scr := &showSignalScreen{Screen: base, shown: make(chan struct{}, 1)}
+	host, dev := net.Pipe()
+	defer dev.Close()
+	link := NewLink(host)
+	app := testApp()
+	app.scr = scr
+	app.link = link
+	app.signals = make(chan os.Signal, 1)
+	app.logInfo("mqtt", "connecting to mqtt.example.com")
+	done := make(chan error, 1)
+	go func() { done <- app.Run() }()
+
+	select {
+	case <-scr.shown:
+	case <-time.After(time.Second):
+		t.Fatal("pending startup log was not rendered before waiting for events")
+	}
+	_ = link.Close()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Run did not exit after link close")
+	}
+	if got := strings.Join(rows(base), "\n"); !strings.Contains(got, "INFO mqtt connecting to mqtt.example.com") {
+		t.Fatalf("pending startup log missing from screen: %q", got)
+	}
+	base.Fini()
+}
+
 // TestRunExitsOnLinkLoss: losing the transport must leave the UI with a note
 // instead of hanging forever.
 func TestRunExitsOnLinkLoss(t *testing.T) {

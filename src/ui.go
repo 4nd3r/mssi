@@ -74,6 +74,14 @@ func (a *App) Run() error {
 	a.startInput()
 	keys := a.keys
 
+	// Flush any state queued before the event loop, such as startup logs written
+	// between Init and Run (MQTT connecting), instead of waiting for the first
+	// event to trigger a render.
+	if a.dirty {
+		a.render()
+		a.dirty = false
+	}
+
 	for !a.quit {
 		select {
 		case ev, ok := <-keys:
