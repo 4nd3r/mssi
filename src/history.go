@@ -7,12 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"time"
 )
 
-// migrateSourceState best-effort renames the state files of an adopted source
-// from its fallback ID to its full-key ID. On conflict it leaves the files in
-// place and keeps the old histSource so no existing state is overwritten.
+// migrateSourceState renames the state files of an adopted in-memory source
+// from its fallback ID to its full-key ID. On conflict it leaves the files and
+// old histSource in place; a later fresh load merges the two files safely.
 func (a *App) migrateSourceState(src *source, oldID, newID string) {
 	if src == nil {
 		return
@@ -47,30 +48,136 @@ func (a *App) migrateSourceState(src *source, oldID, newID string) {
 			return
 		}
 	}
+	var moved [][2]string
 	for i := range kinds {
 		if oldPaths[i] == "" {
 			continue
 		}
 		if err := os.Rename(oldPaths[i], newPaths[i]); err != nil {
+			for j := len(moved) - 1; j >= 0; j-- {
+				_ = os.Rename(moved[j][1], moved[j][0])
+			}
 			a.noteStateErr(fmt.Errorf("migrate state %s: %w", oldID, err))
 			return
 		}
+		moved = append(moved, [2]string{oldPaths[i], newPaths[i]})
 	}
 	src.histSource = newID
 }
 
-// quarantineStateFile renames a corrupt/unreadable state file aside, logs a
-// warning, and returns true when a fresh file can be started.
-// quarantineStateFile renames a corrupt/unreadable state file aside, logs a
-// warning, and returns true when a fresh file can be started.
-func (a *App) quarantineStateFile(path string, err error) bool {
-	backup := path + "." + time.Now().Format("0601021504")
-	if rerr := os.Rename(path, backup); rerr != nil {
-		a.noteStateErr(fmt.Errorf("corrupted state file %s: %v; rename failed: %w", path, err, rerr))
-		return false
+// migrateStateFiles migrates fallback state files from oldID to newID on a
+// fresh source load. Existing destination files are merged with the old files
+// rather than overwritten.
+func (a *App) migrateStateFiles(oldID, newID string) error {
+	if oldID == "" || newID == "" || oldID == newID || a.dirs.state == "" || a.devKey == "" {
+		return nil
 	}
-	a.logWarn("state", "corrupted state file %s: %v; renamed to %s", path, err, backup)
-	return true
+	if err := a.migrateHistoryFile(
+		a.dirs.stateFile(a.devKey, "prompt", oldID),
+		a.dirs.stateFile(a.devKey, "prompt", newID),
+	); err != nil {
+		return err
+	}
+	return a.migrateMessagesFile(
+		a.dirs.stateFile(a.devKey, "messages", oldID),
+		a.dirs.stateFile(a.devKey, "messages", newID),
+	)
+}
+
+func pathExists(path string) (bool, error) {
+	_, err := os.Stat(path)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return false, err
+}
+
+func (a *App) migrateHistoryFile(oldPath, newPath string) error {
+	oldExists, err := pathExists(oldPath)
+	if err != nil || !oldExists {
+		return err
+	}
+	newExists, err := pathExists(newPath)
+	if err != nil {
+		return err
+	}
+	if !newExists {
+		return os.Rename(oldPath, newPath)
+	}
+	oldHist, err := readHistoryFile(oldPath)
+	if err != nil {
+		return err
+	}
+	newHist, err := readHistoryFile(newPath)
+	if err != nil {
+		return err
+	}
+	oldInfo, oldStatErr := os.Stat(oldPath)
+	newInfo, newStatErr := os.Stat(newPath)
+	var merged []string
+	if oldStatErr == nil && newStatErr == nil && oldInfo.ModTime().After(newInfo.ModTime()) {
+		merged = append(append([]string{}, newHist...), oldHist...)
+	} else {
+		merged = append(append([]string{}, oldHist...), newHist...)
+	}
+	if len(merged) > maxPromptHistory {
+		merged = merged[len(merged)-maxPromptHistory:]
+	}
+	if err := writeHistory(newPath, merged); err != nil {
+		return err
+	}
+	return os.Remove(oldPath)
+}
+
+func sameMessage(a, b *message) bool {
+	return a.Timestamp == b.Timestamp && a.Sender == b.Sender &&
+		a.Message == b.Message && a.Own == b.Own && a.Scope == b.Scope &&
+		a.Ack == b.Ack && a.Reply == b.Reply && a.Queue == b.Queue &&
+		a.Reps == b.Reps && a.Obs == b.Obs
+}
+
+func (a *App) migrateMessagesFile(oldPath, newPath string) error {
+	oldExists, err := pathExists(oldPath)
+	if err != nil || !oldExists {
+		return err
+	}
+	newExists, err := pathExists(newPath)
+	if err != nil {
+		return err
+	}
+	if !newExists {
+		return os.Rename(oldPath, newPath)
+	}
+	oldMsgs, err := readMessages(oldPath)
+	if err != nil {
+		return err
+	}
+	newMsgs, err := readMessages(newPath)
+	if err != nil {
+		return err
+	}
+	merged := append(append([]*message{}, newMsgs...), oldMsgs...)
+	sort.SliceStable(merged, func(i, j int) bool {
+		return merged[i].Timestamp < merged[j].Timestamp
+	})
+	deduped := merged[:0]
+	for _, m := range merged {
+		if len(deduped) > 0 && sameMessage(deduped[len(deduped)-1], m) {
+			continue
+		}
+		deduped = append(deduped, m)
+	}
+	merged = deduped
+	if len(merged) > maxMessageHistory {
+		merged = merged[len(merged)-maxMessageHistory:]
+	}
+	if err := writeMessages(newPath, merged); err != nil {
+		return err
+	}
+	return os.Remove(oldPath)
 }
 
 // historyMove walks the current source's prompt history; d > 0 goes back in time.
@@ -117,6 +224,18 @@ func (a *App) recordHistory(s *slot, text string) {
 	if a.dirs.state != "" && a.devKey != "" && s.histSource != "" {
 		a.noteStateErr(writeHistory(a.dirs.stateFile(a.devKey, "prompt", s.histSource), s.hist))
 	}
+}
+
+// quarantineStateFile renames a corrupt/unreadable state file aside, logs a
+// warning, and returns true when a fresh file can be started.
+func (a *App) quarantineStateFile(path string, err error) bool {
+	backup := path + "." + time.Now().Format("0601021504")
+	if rerr := os.Rename(path, backup); rerr != nil {
+		a.noteStateErr(fmt.Errorf("corrupted state file %s: %v; rename failed: %w", path, err, rerr))
+		return false
+	}
+	a.logWarn("state", "corrupted state file %s: %v; renamed to %s", path, err, backup)
+	return true
 }
 
 // noteStateErr reports a persistence failure in the control slot, once per

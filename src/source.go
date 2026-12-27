@@ -118,10 +118,14 @@ func (a *App) sourceForChannel(idx int) *source {
 	if oldKey := unknownChannelSourceKey(idx); oldKey != key {
 		if src := a.findSource(oldKey); src != nil {
 			delete(a.sourceMap(), oldKey)
+			a.migrateSourceState(src, oldKey.id, key.id)
 			src.target.id = key.id
 			src.target.chIdx = target.chIdx
 			a.rememberSource(src)
 			return src
+		}
+		if err := a.migrateStateFiles(oldKey.id, key.id); err != nil {
+			a.noteStateErr(fmt.Errorf("migrate state %s: %w", oldKey.id, err))
 		}
 	}
 	src := &source{target: target}
@@ -145,6 +149,9 @@ func (a *App) sourceForContact(c contact) *source {
 		src.target.id = key.id
 		a.rememberSource(src)
 		return src
+	}
+	if err := a.migrateStateFiles(oldKey.id, key.id); err != nil {
+		a.noteStateErr(fmt.Errorf("migrate state %s: %w", oldKey.id, err))
 	}
 	src := &source{target: a.contactTarget(c.prefix6(), c.displayName(), key.id)}
 	a.loadSourceState(src, key.id)

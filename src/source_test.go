@@ -238,6 +238,101 @@ func TestAdoptUnknownContactMigratesState(t *testing.T) {
 	}
 }
 
+func TestKnownContactMigratesFallbackStateOnFreshLoad(t *testing.T) {
+	app, _ := stateApp(t)
+	prefix := [6]byte{0x66, 0x66, 0x66, 0x66, 0x66, 0x66}
+	unknown := app.sourceForContactPrefix(prefix)
+	oldID := unknown.histSource
+	app.addMsgSrc(unknown, &message{Timestamp: 100, Sender: "bob", Message: "fallback hello"})
+	unknown.hist = []string{"fallback prompt"}
+	oldPrompt := app.dirs.stateFile(app.devKey, "prompt", oldID)
+	if err := writeHistory(oldPrompt, unknown.hist); err != nil {
+		t.Fatal(err)
+	}
+
+	c := contact{Name: "bob", Pub: pub(0x66), Type: advTypeChat}
+	next := testApp()
+	next.dirs = app.dirs
+	next.devKey = app.devKey
+	next.contacts = []contact{c}
+	src := next.sourceForContact(c)
+	newID := contactSourceKey(c.Pub).id
+	if src.histSource != newID || len(src.lines) != 1 || len(src.hist) != 1 ||
+		src.hist[0] != "fallback prompt" {
+		t.Fatalf("fresh known contact = histSource=%q hist=%q lines=%q", src.histSource, src.hist, src.texts())
+	}
+	if _, err := os.Stat(oldPrompt); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("fallback prompt state still present: %v", err)
+	}
+}
+
+func TestKnownContactMergesFallbackAndKnownState(t *testing.T) {
+	app, _ := stateApp(t)
+	c := contact{Name: "bob", Pub: pub(0x66), Type: advTypeChat}
+	newID := contactSourceKey(c.Pub).id
+	oldID := unknownContactSourceKey(c.prefix6()).id
+	if err := writeHistory(app.dirs.stateFile(app.devKey, "prompt", newID), []string{"known prompt"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeHistory(app.dirs.stateFile(app.devKey, "prompt", oldID), []string{"fallback prompt"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeMessages(app.dirs.stateFile(app.devKey, "messages", newID), []*message{
+		{Timestamp: 2000, Sender: "bob", Message: "known old"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeMessages(app.dirs.stateFile(app.devKey, "messages", oldID), []*message{
+		{Timestamp: 1000, Sender: "bob", Message: "fallback old"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	next := testApp()
+	next.dirs = app.dirs
+	next.devKey = app.devKey
+	next.contacts = []contact{c}
+	src := next.sourceForContact(c)
+	if src.histSource != newID || len(src.lines) != 2 || len(src.hist) != 2 {
+		t.Fatalf("merged source = histSource=%q hist=%q lines=%q", src.histSource, src.hist, src.texts())
+	}
+	if src.lines[0].msg.Timestamp != 1000 || src.lines[1].msg.Timestamp != 2000 {
+		t.Fatalf("merged line order = %q", src.texts())
+	}
+	if _, err := os.Stat(app.dirs.stateFile(app.devKey, "prompt", oldID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("fallback prompt state still present: %v", err)
+	}
+}
+
+func TestKnownChannelMigratesFallbackStateOnFreshLoad(t *testing.T) {
+	app, _ := stateApp(t)
+	unknown := app.sourceForChannel(7)
+	oldID := unknown.histSource
+	app.addMsgSrc(unknown, &message{Timestamp: 100, Sender: "bob", Message: "channel fallback"})
+	oldMessages := app.dirs.stateFile(app.devKey, "messages", oldID)
+	if _, err := os.Stat(oldMessages); err != nil {
+		t.Fatal(err)
+	}
+
+	psk := make([]byte, 16)
+	for i := range psk {
+		psk[i] = byte(0x20 + i)
+	}
+	ch := chanInfo{Idx: 7, Name: "#test", PSK: psk}
+	next := testApp()
+	next.dirs = app.dirs
+	next.devKey = app.devKey
+	next.channels = []chanInfo{ch}
+	src := next.sourceForChannel(7)
+	newID := channelSourceKey(ch).id
+	if src.histSource != newID || len(src.lines) != 1 || src.lines[0].msg.Message != "channel fallback" {
+		t.Fatalf("fresh known channel = histSource=%q lines=%q", src.histSource, src.texts())
+	}
+	if _, err := os.Stat(oldMessages); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("fallback channel state still present: %v", err)
+	}
+}
+
 func TestUnknownSourceHistoryPersists(t *testing.T) {
 	app, _ := stateApp(t)
 	prefix := [6]byte{0xde, 0xad, 0xbe, 0xef, 0x01, 0x02}
