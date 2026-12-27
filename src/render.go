@@ -91,7 +91,8 @@ func (a *App) render() {
 // scope/out-path right-aligned.
 func (a *App) drawBar(row, w int) {
 	scr := a.scr
-	left := a.prompt()
+	segs := a.promptSegs()
+	left := segText(segs)
 
 	var act []string
 	for i := 0; i < len(a.slots); i++ {
@@ -136,7 +137,7 @@ func (a *App) drawBar(row, w int) {
 	right := strings.Join(parts, " ")
 
 	col := 0
-	for _, s := range a.promptSegs() {
+	for _, s := range segs {
 		col = drawText(scr, col, row, w-col, s.text, s.tone)
 	}
 	x := textWidth(left)
@@ -288,14 +289,17 @@ func (a *App) promptSegs() []seg {
 	return out
 }
 
-// prompt is the left prompt as plain text.
-func (a *App) prompt() string {
+// segText joins styled runs into their plain text.
+func segText(segs []seg) string {
 	var b strings.Builder
-	for _, s := range a.promptSegs() {
+	for _, s := range segs {
 		b.WriteString(s.text)
 	}
 	return b.String()
 }
+
+// prompt is the left prompt as plain text.
+func (a *App) prompt() string { return segText(a.promptSegs()) }
 
 // tone is a foreground intensity using the terminal's own colour: normal,
 // dark (dim) or light (bold). No colour value is ever chosen here.
@@ -416,6 +420,12 @@ func hangIndent(l *line) int {
 // narrower by indent columns and prefixed with indent spaces. firstW is the
 // width available to the first row (meta reservation included in both).
 func wrapHang(cs []cluster, firstW, contW, indent int) [][]cluster {
+	return wrapRows(cs, firstW, contW, indent)
+}
+
+// wrapRows breaks clusters into rows: firstW for row 0, contW for continuation
+// rows, with non-zero indent prefixing continuation rows with spaces.
+func wrapRows(cs []cluster, firstW, contW, indent int) [][]cluster {
 	if firstW < 1 {
 		return [][]cluster{cs}
 	}
@@ -424,9 +434,9 @@ func wrapHang(cs []cluster, firstW, contW, indent int) [][]cluster {
 		limit := firstW
 		if row > 0 {
 			limit = contW
-		}
-		if limit < 1 {
-			limit = 1
+			if limit < 1 {
+				limit = 1
+			}
 		}
 		w, cut := 0, 0
 		for cut < len(cs) && w+cs[cut].w <= limit {
@@ -609,38 +619,7 @@ func textClusters(text string) []cluster {
 // wrapClusters breaks clusters into rows of at most width display columns,
 // preferring to break at a space.
 func wrapClusters(cs []cluster, width int) [][]cluster {
-	if width < 1 {
-		return [][]cluster{cs}
-	}
-	var out [][]cluster
-	for {
-		w, cut := 0, 0
-		for cut < len(cs) && w+cs[cut].w <= width {
-			w += cs[cut].w
-			cut++
-		}
-		if cut == len(cs) {
-			return append(out, cs)
-		}
-		if cut == 0 {
-			cut = 1 // the first grapheme alone is wider than a line
-		}
-		brk := cut
-		for i := cut; i > 0; i-- {
-			if cs[i-1].s == " " {
-				brk = i
-				break
-			}
-		}
-		out = append(out, cs[:brk])
-		cs = cs[brk:]
-		for len(cs) > 0 && cs[0].s == " " {
-			cs = cs[1:]
-		}
-		if len(cs) == 0 {
-			return out
-		}
-	}
+	return wrapRows(cs, width, width, 0)
 }
 
 // textWidth is the number of terminal cells s occupies.
