@@ -278,6 +278,8 @@ func (a *App) removeEntry(e listEntry) {
 	go func() {
 		a.manageMu.Lock()
 		defer a.manageMu.Unlock()
+		a.contactMu.Lock()
+		defer a.contactMu.Unlock()
 		_, err := a.rfRequest(
 			companion.RemoveContactCommand{PublicKey: c.Pub}.ToBytes(),
 			5*time.Second, companion.RespOk, companion.RespErr)
