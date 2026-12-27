@@ -902,7 +902,7 @@ func (a *App) statusLines(prefix [6]byte, data []byte) []string {
 	if s, err := meshcore.ParseRoomStats(data); err == nil {
 		return roomStatsLines(s)
 	}
-	return []string{strings.ToUpper(hex.EncodeToString(data))}
+	return []string{hexUpper(data)}
 }
 
 // commonStatsLines formats the shared GET_STATUS fields in the firmware's
@@ -941,7 +941,7 @@ func roomStatsLines(s meshcore.RoomStats) []string {
 func telemetryLines(data []byte) []string {
 	readings, err := meshcore.LPPDecode(data)
 	if err != nil {
-		return []string{strings.ToUpper(hex.EncodeToString(data))}
+		return []string{hexUpper(data)}
 	}
 	lines := make([]string, 0, len(readings))
 	for _, r := range readings {
@@ -1015,7 +1015,7 @@ func lppTypeName(t byte) string {
 // human-readable lines, falling back to raw uppercase hex on parse failure.
 // offset is the request's starting index for numbered replies (neighbours).
 func (a *App) formatBinaryReply(label string, data []byte, offset uint16) []string {
-	raw := []string{strings.ToUpper(hex.EncodeToString(data))}
+	raw := []string{hexUpper(data)}
 	switch label {
 	case "acl":
 		if len(data) > 0 && len(data)%7 != 0 {
@@ -1083,7 +1083,7 @@ func (a *App) formatBinaryReply(label string, data []byte, offset uint16) []stri
 
 func aclLine(e meshcore.ACLEntry) string {
 	roles := []string{"guest", "read-only", "read-write", "admin"}
-	line := strings.ToUpper(hex.EncodeToString(e.Prefix[:])) + " " + roles[e.Permissions&3]
+	line := hexUpper(e.Prefix[:]) + " " + roles[e.Permissions&3]
 	if e.Permissions&meshcore.PermRecvAlertsLo != 0 {
 		line += " alerts_lo"
 	}
@@ -1097,7 +1097,7 @@ func aclLine(e meshcore.ACLEntry) string {
 func formatPath(pathLen byte, path []byte) string {
 	size, count := meshcore.PathLenFields(pathLen)
 	if size < 1 || size > 3 {
-		return strings.ToUpper(hex.EncodeToString(path))
+		return hexUpper(path)
 	}
 	if count == 0 {
 		return "0HOP"
@@ -1108,7 +1108,7 @@ func formatPath(pathLen byte, path []byte) string {
 		if off+int(size) > len(path) {
 			break
 		}
-		hops = append(hops, strings.ToUpper(hex.EncodeToString(path[off:off+int(size)])))
+		hops = append(hops, hexUpper(path[off:off+int(size)]))
 	}
 	return strings.Join(hops, ",")
 }

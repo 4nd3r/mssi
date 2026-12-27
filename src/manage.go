@@ -113,7 +113,7 @@ func (a *App) newChannelCommand(arg string) {
 	}
 	name := entry.Name
 	psk := append([]byte(nil), entry.PSK...)
-	pskHex := strings.ToUpper(hex.EncodeToString(entry.PSK))
+	pskHex := hexUpper(entry.PSK)
 	hash := entry.Hash
 	var secret [16]byte
 	copy(secret[:], entry.PSK)
@@ -213,7 +213,7 @@ func (a *App) newContactCommand(typ byte, arg string) {
 		PublicKey: pub, Type: typ, Flags: 0,
 		OutPathLen: outPathUnknown, Name: name, LastModified: now,
 	}
-	keyHex := strings.ToUpper(hex.EncodeToString(pub[:]))
+	keyHex := hexUpper(pub[:])
 	a.startManage(func() {
 		_, err := a.rfRequest(upd.ToBytes(), 5*time.Second, companion.RespOk, companion.RespErr)
 		if err != nil {
@@ -307,7 +307,7 @@ func (a *App) removeEntry(e listEntry) {
 			a.logWarn("ui", "channel not found")
 			return
 		}
-		pskHex := strings.ToUpper(hex.EncodeToString(ch.PSK))
+		pskHex := hexUpper(ch.PSK)
 		a.logInfo("mesh", "removed channel %s %s", pskHex, ch.Name)
 		a.startManage(func() {
 			var zero [16]byte
@@ -330,7 +330,7 @@ func (a *App) removeEntry(e listEntry) {
 	}
 
 	c := e.contact
-	keyHex := strings.ToUpper(hex.EncodeToString(c.Pub[:]))
+	keyHex := hexUpper(c.Pub[:])
 	kind := contactTypeName(c.Type)
 	a.logInfo("mesh", "removed %s %s %s", kind, keyHex, c.Name)
 	a.startManage(func() {
@@ -380,7 +380,7 @@ func (a *App) favoriteCommand(arg string) {
 		return
 	}
 	c := matches[0].contact
-	keyHex := strings.ToUpper(hex.EncodeToString(c.Pub[:]))
+	keyHex := hexUpper(c.Pub[:])
 	var newFlags byte
 	a.startManage(func() {
 		err := a.updateContact(c, func(upd *companion.AddUpdateContactCommand) {

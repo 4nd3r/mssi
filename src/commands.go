@@ -5,7 +5,6 @@ package main
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
 	"slices"
 	"strings"
 	"time"
@@ -241,7 +240,7 @@ type listEntry struct {
 // SHA256(PSK) in uppercase hex, the same width as a contact's pubkey prefix.
 func channelID(ch chanInfo) string {
 	sum := sha256.Sum256(ch.PSK)
-	return strings.ToUpper(hex.EncodeToString(sum[:6]))
+	return hexUpper(sum[:6])
 }
 
 // prefixHex is the channel's displayed 12-character key prefix.

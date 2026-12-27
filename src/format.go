@@ -4,6 +4,7 @@
 package main
 
 import (
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
@@ -12,6 +13,9 @@ import (
 
 	"github.com/rivo/uniseg"
 )
+
+// hexUpper encodes bytes as uppercase hexadecimal.
+func hexUpper(b []byte) string { return strings.ToUpper(hex.EncodeToString(b)) }
 
 // sortName is the contact sorting key: leading non-alphanumeric characters
 // (emoji, punctuation, spaces) are skipped so "🦫Bebra" sorts as "Bebra".

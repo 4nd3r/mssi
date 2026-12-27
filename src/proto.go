@@ -115,7 +115,7 @@ func (c contact) pathString() string {
 	var parts []string
 	for i := 0; i < int(count); i++ {
 		off := i * int(size)
-		parts = append(parts, strings.ToUpper(hex.EncodeToString(c.OutPath[off:off+int(size)])))
+		parts = append(parts, hexUpper(c.OutPath[off:off+int(size)]))
 	}
 	return strings.Join(parts, ",")
 }
@@ -123,7 +123,7 @@ func (c contact) pathString() string {
 // prefixHex is the displayed 6-byte public key prefix (uppercase hex), the same
 // 12-character identifier shown in listings and used as a display-name
 // fallback.
-func (c contact) prefixHex() string { return strings.ToUpper(hex.EncodeToString(c.Pub[:6])) }
+func (c contact) prefixHex() string { return hexUpper(c.Pub[:6]) }
 
 // displayName returns the contact's name, or its key prefix when it has none.
 func (c contact) displayName() string {
@@ -1035,5 +1035,5 @@ func (a *App) contactName(prefix [6]byte) string {
 			return c.displayName()
 		}
 	}
-	return strings.ToUpper(hex.EncodeToString(prefix[:]))
+	return hexUpper(prefix[:])
 }
