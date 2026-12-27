@@ -291,6 +291,29 @@ func (a *App) doHelp(s *slot) {
 	a.requestResultLines(c.prefix6(), requestHelpLines)
 }
 
+// sendAwaitRequest registers l for a prefix-correlated reply, sends one
+// command expecting RESP_SENT, and reports its outcome on the UI goroutine.
+func (a *App) sendAwaitRequest(prefix [6]byte, kind, label string, l *line, payload []byte, onSent func()) {
+	a.awaitReply(prefix, kind, l)
+	go func() {
+		res, err := a.rfRequest(payload, 10*time.Second, companion.RespSent, companion.RespErr)
+		if err != nil {
+			a.post(func() {
+				a.cancelPendingReply(prefix, kind, l)
+				a.logError("mesh", "%s %s: %v", label, a.contactName(prefix), err)
+			})
+			return
+		}
+		sr, _ := res.Resp.Data.(companion.SentResponse)
+		a.post(func() {
+			a.checkSentFlood(prefix, sr)
+			if onSent != nil {
+				onSent()
+			}
+		})
+	}()
+}
+
 // doLogin starts a login for the contact in a contact slot. Without a password
 // argument the default guest password is used: "" for repeaters (their guest
 // password is empty), "hello" for room servers (the firmware default
@@ -318,29 +341,15 @@ func (a *App) doLogin(s *slot, password string, l *line) {
 			pw = "hello" // firmware default room guest password
 		}
 	}
-	prefix := c.prefix6()
-	a.awaitReply(prefix, replyLogin, l)
-	go func() {
-		res, err := a.rfRequest(
-			companion.SendLoginCommand{PublicKey: c.Pub, Password: pw}.ToBytes(),
-			10*time.Second, companion.RespSent, companion.RespErr)
-		if err != nil {
-			a.post(func() {
-				a.cancelPendingReply(prefix, replyLogin, l)
-				a.logError("mesh", "login %s: %v", a.contactName(prefix), err)
-			})
-			return
-		}
-		sr, _ := res.Resp.Data.(companion.SentResponse)
-		a.post(func() {
-			a.checkSentFlood(prefix, sr)
+	a.sendAwaitRequest(c.prefix6(), replyLogin, "login", l,
+		companion.SendLoginCommand{PublicKey: c.Pub, Password: pw}.ToBytes(),
+		func() {
 			if pw == "" {
 				a.logDebug("mesh", "login without password sent")
 			} else {
 				a.logDebug("mesh", "login with password sent")
 			}
 		})
-	}()
 }
 
 // requestContact resolves a data slot's target to a known contact, warning if
@@ -367,24 +376,9 @@ func (a *App) doStatus(s *slot, l *line) {
 		return
 	}
 	prefix := c.prefix6()
-	a.awaitReply(prefix, replyStatus, l)
-	go func() {
-		res, err := a.rfRequest(
-			companion.SendStatusReqCommand{PublicKey: c.Pub}.ToBytes(),
-			10*time.Second, companion.RespSent, companion.RespErr)
-		if err != nil {
-			a.post(func() {
-				a.cancelPendingReply(prefix, replyStatus, l)
-				a.logError("mesh", "status %s: %v", a.contactName(prefix), err)
-			})
-			return
-		}
-		sr, _ := res.Resp.Data.(companion.SentResponse)
-		a.post(func() {
-			a.checkSentFlood(prefix, sr)
-			a.logDebug("mesh", "status sent %s", a.contactName(prefix))
-		})
-	}()
+	a.sendAwaitRequest(prefix, replyStatus, "status", l,
+		companion.SendStatusReqCommand{PublicKey: c.Pub}.ToBytes(),
+		func() { a.logDebug("mesh", "status sent %s", a.contactName(prefix)) })
 }
 
 // doTelemetry asks the contact for telemetry (CMD_SEND_TELEMETRY_REQ). The raw
@@ -395,24 +389,9 @@ func (a *App) doTelemetry(s *slot, l *line) {
 		return
 	}
 	prefix := c.prefix6()
-	a.awaitReply(prefix, replyTelemetry, l)
-	go func() {
-		res, err := a.rfRequest(
-			companion.SendTelemetryReqCommand{PublicKey: c.Pub}.ToBytes(),
-			10*time.Second, companion.RespSent, companion.RespErr)
-		if err != nil {
-			a.post(func() {
-				a.cancelPendingReply(prefix, replyTelemetry, l)
-				a.logError("mesh", "telemetry %s: %v", a.contactName(prefix), err)
-			})
-			return
-		}
-		sr, _ := res.Resp.Data.(companion.SentResponse)
-		a.post(func() {
-			a.checkSentFlood(prefix, sr)
-			a.logDebug("mesh", "telemetry sent %s", a.contactName(prefix))
-		})
-	}()
+	a.sendAwaitRequest(prefix, replyTelemetry, "telemetry", l,
+		companion.SendTelemetryReqCommand{PublicKey: c.Pub}.ToBytes(),
+		func() { a.logDebug("mesh", "telemetry sent %s", a.contactName(prefix)) })
 }
 
 // doLogout disconnects from a repeater/room (CMD_LOGOUT); the companion
