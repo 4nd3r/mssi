@@ -598,7 +598,7 @@ func (a *App) runCLI(text string) {
 		return
 	}
 	go func() {
-		res, err := a.link.Request(
+		res, err := a.rfRequest(
 			companion.RunCLICommand{Command: text}.ToBytes(),
 			10*time.Second, companion.RespCLIReply, companion.RespErr)
 		if err != nil {

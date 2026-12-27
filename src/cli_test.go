@@ -90,6 +90,37 @@ func TestKnownCommandStaysLocal(t *testing.T) {
 	}
 }
 
+// CLI passthrough must wait for an in-flight scoped send so it cannot run under
+// another channel's temporary flood scope.
+func TestRunCLIWaitsForSendLock(t *testing.T) {
+	host, dev := net.Pipe()
+	defer host.Close()
+	defer dev.Close()
+	link := NewLink(host)
+	go link.Run()
+	cmds := fakeCLI(t, dev)
+	app := testApp()
+	app.link = link
+
+	app.sendMu.Lock()
+	app.runCLI("ver")
+	select {
+	case cmd := <-cmds:
+		app.sendMu.Unlock()
+		t.Fatalf("CLI ran while send lock held: %q", cmd)
+	case <-time.After(50 * time.Millisecond):
+	}
+	app.sendMu.Unlock()
+	select {
+	case cmd := <-cmds:
+		if cmd != "ver" {
+			t.Fatalf("CLI command = %q, want ver", cmd)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("CLI command did not run after send lock released")
+	}
+}
+
 // TestControlCommandModeSendsEverything: ctrl+e in the control slot switches to
 // "# ", where every line (even one that names an app command) goes to the
 // companion CLI.
