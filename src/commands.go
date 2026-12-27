@@ -285,7 +285,7 @@ func (a *App) contactEntries(cs []contact) []listEntry {
 			letter:  c.typeLetter(),
 			prefix:  c.prefixHex(),
 			path:    c.pathString(),
-			manual:  a.manualPrefix(c.prefix6()),
+			manual:  a.manualContacts[c.Pub],
 			fav:     c.Flags&contactFlagFavourite != 0,
 			chIdx:   -1,
 			contact: c,

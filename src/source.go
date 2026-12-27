@@ -300,7 +300,7 @@ func (a *App) sourceManual(src *source) bool {
 		return a.manualChannel(src.target.chIdx)
 	case contactKind:
 		if c, ok := a.contactForTarget(src.target); ok {
-			return a.manualPrefix(c.prefix6())
+			return a.manualContacts[c.Pub]
 		}
 		return a.manualPrefix(src.target.prefix)
 	}
