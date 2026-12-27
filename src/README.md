@@ -163,11 +163,9 @@ requires one match. `nc` and `nr`/`nu`/`nm`/`ns` reject names over 31 bytes and
 ### Request mode
 
 `! ` sends structured protocol requests to the contact, not text. Typing a
-one-letter verb echoes the canonical request name with a `!` prefix, plus its
-arguments (`l` -> `HH:MM:SS me !login`, `l secret` ->
-`HH:MM:SS me !login secret`). Path subcommands are canonicalized in the echo
-(`p d` -> `!path discover`, `p r` -> `!path reset`, `p a` -> `!path advert`,
-`p 0` -> `!path 0hop`). Arguments are logged and added to prompt history.
+one-letter verb echoes the canonical request name with a `!` prefix, plus any
+arguments as typed (`l` -> `HH:MM:SS me !login`, `l secret` ->
+`HH:MM:SS me !login secret`). Arguments are logged and added to prompt history.
 Replies arrive asynchronously as companion pushes and use the same line layout.
 A late reply opens the contact's slot and flags it as activity; manual contacts
 stay in the background source and show the reply when opened explicitly.
@@ -321,7 +319,7 @@ stable sorted key order. Optional fields are omitted when zero/false/nil.
 | prompt history | 100 entries per channel, contact or control slot, persisted separately from message history |
 | message history | 1000 messages per channel/contact conversation, stored as JSON and restored when first loaded or opened |
 | transcript persistence | every data-slot line: chat, CLI, request inputs (`!login`, `!status`, ...), request replies and local send errors |
-| request arguments | persisted with the request line, so login passwords appear in message and prompt history |
+| request arguments | persisted as typed, so login passwords appear in message and prompt history |
 | control slot | logs and notices are not persisted; the in-memory transcript keeps the newest 2000 lines |
 | deleting state | deleting the state directory starts fresh |
 
