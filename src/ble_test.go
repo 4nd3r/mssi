@@ -238,6 +238,34 @@ func TestBLETransportDisconnect(t *testing.T) {
 	}
 }
 
+func TestWaitBLEReadyImmediateDisconnect(t *testing.T) {
+	dev := fakeBLEDevice{Connected: false, ServicesResolved: false}
+	start := time.Now()
+	err := waitBLEReady(context.Background(), dev, time.Second)
+	if err == nil || !strings.Contains(err.Error(), "disconnected") {
+		t.Fatalf("waitBLEReady error = %v, want immediate disconnect", err)
+	}
+	if time.Since(start) > 500*time.Millisecond {
+		t.Fatalf("waitBLEReady waited %v for an immediate disconnect", time.Since(start))
+	}
+}
+
+type fakeBLEDevice struct {
+	dbus.BusObject
+	Connected        bool
+	ServicesResolved bool
+}
+
+func (d fakeBLEDevice) GetProperty(prop string) (dbus.Variant, error) {
+	switch prop {
+	case "org.bluez.Device1.Connected":
+		return dbus.MakeVariant(d.Connected), nil
+	case "org.bluez.Device1.ServicesResolved":
+		return dbus.MakeVariant(d.ServicesResolved), nil
+	}
+	return dbus.Variant{}, errors.New("unknown property " + prop)
+}
+
 func TestBLETransportClose(t *testing.T) {
 	b := &bleTransport{
 		signals: make(chan *dbus.Signal),

@@ -358,7 +358,6 @@ func findBLEUART(objs managedObjects, devicePath dbus.ObjectPath) (tx, rx dbus.O
 
 func waitBLEReady(ctx context.Context, device dbus.BusObject, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
-	wasConnected := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -367,9 +366,7 @@ func waitBLEReady(ctx context.Context, device dbus.BusObject, timeout time.Durat
 		if err != nil {
 			return fmt.Errorf("read Connected: %w", err)
 		}
-		if connected {
-			wasConnected = true
-		} else if wasConnected {
+		if !connected {
 			return errors.New("disconnected during connect")
 		}
 		resolved, err := boolProperty(device, "org.bluez.Device1.ServicesResolved")
