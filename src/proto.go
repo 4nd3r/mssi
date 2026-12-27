@@ -1026,7 +1026,7 @@ func (a *App) channelName(idx int) string {
 			return c.displayName()
 		}
 	}
-	return fmt.Sprintf("chan%d", idx)
+	return fmt.Sprintf("channel:%d", idx)
 }
 
 func (a *App) contactName(prefix [6]byte) string {

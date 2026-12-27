@@ -347,7 +347,7 @@ slot's prompt is:
 |---|---|
 | `<key>` | slot key (`1`, `Q`, …) |
 | `<type>` | dim type letter: `C` channel, `U` user, `R` repeater, `M` room, `S` sensor, `?` unknown |
-| `<title>` | channel or contact display name (`1 C #test>`, `3 U bob>`); a missing name falls back to the 12-hex key prefix shown in listings |
+| `<title>` | channel or contact display name (`1 C #test>`, `3 U bob>`); a missing name falls back to the 12-hex key prefix shown in listings, or `channel:<index>` for an unknown channel index |
 | `[-<scroll>]` | appears only while scrolled up (`-12`) |
 | `<mode>` | `> ` chat, `# ` command, or `! ` request (see Input modes and commands above) |
 

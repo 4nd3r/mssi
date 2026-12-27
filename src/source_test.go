@@ -103,6 +103,12 @@ func TestFallbackDisplayNames(t *testing.T) {
 	if got := app.sourceForContact(c).target.name; got != wantC {
 		t.Fatalf("contact target name = %q, want %q", got, wantC)
 	}
+	if got := app.channelName(7); got != "channel:7" {
+		t.Fatalf("unknown channel fallback = %q, want channel:7", got)
+	}
+	if got := app.sourceForChannel(7).target.name; got != "channel:7" {
+		t.Fatalf("unknown channel source name = %q, want channel:7", got)
+	}
 }
 
 func TestChannelSourceIdentitySurvivesIndexReuse(t *testing.T) {
