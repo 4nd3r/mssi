@@ -7,6 +7,7 @@ package main
 import (
 	"encoding/hex"
 	"fmt"
+	"strings"
 )
 
 // sourceKey identifies a conversation by its full channel PSK or contact
@@ -208,6 +209,9 @@ func (a *App) contactForTarget(t *target) (contact, bool) {
 			if contactSourceKey(c.Pub).id == t.id {
 				return c, true
 			}
+		}
+		if !strings.HasPrefix(t.id, "contact:") {
+			return contact{}, false
 		}
 	}
 	return a.contactByPrefix(t.prefix)

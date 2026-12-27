@@ -176,6 +176,11 @@ func TestContactSourceIdentityUsesFullPubkey(t *testing.T) {
 	if got, ok := app.contactForTarget(srcB.target); !ok || got.Pub != pubB {
 		t.Fatalf("contactForTarget = %+v, %v; want full bob", got, ok)
 	}
+	app.contacts = []contact{b}
+	if got, ok := app.contactForTarget(srcA.target); ok {
+		t.Fatalf("missing full contact %x resolved through prefix to %+v", pubA[:6], got)
+	}
+	app.contacts = []contact{a, b}
 
 	// The unknown-prefix source is adopted under the full pubkey.
 	prefix := [6]byte{0x77, 0x77, 0x77, 0x77, 0x77, 0x77}
