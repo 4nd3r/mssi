@@ -98,6 +98,18 @@ func (a *App) trackSent(key chanKey, l *line) {
 	a.sentAt[key] = uint32(time.Now().Unix())
 }
 
+// markLineAcked marks l as ACKed and persists/redraws the changed meta.
+func (a *App) markLineAcked(l *line) {
+	if l == nil || l.msg == nil || l.msg.Ack {
+		return
+	}
+	oldRows := a.lineRows(l)
+	l.msg.Ack = true
+	a.saveSourceMessages(l.owner)
+	a.dirty = true
+	a.adjustScrolledLineFor(l.owner, l, oldRows)
+}
+
 // markAck ties an expected ACK to the echoed line of our contact message. If an
 // ACK was already seen, the line is marked immediately.
 func (a *App) markAck(l *line, code uint32) {
@@ -106,12 +118,7 @@ func (a *App) markAck(l *line, code uint32) {
 	}
 	if a.earlyAck[code] {
 		delete(a.earlyAck, code)
-		if !l.msg.Ack {
-			oldRows := a.lineRows(l)
-			l.msg.Ack = true
-			a.saveSourceMessages(l.owner)
-			a.adjustScrolledLineFor(l.owner, l, oldRows)
-		}
+		a.markLineAcked(l)
 	}
 	if l.msg.Ack {
 		return
@@ -138,13 +145,7 @@ func (a *App) ackSeen(code uint32) {
 	if l, ok := a.pendingAck[code]; ok {
 		delete(a.pendingAck, code)
 		a.logDebug("ack", "ack=%08x result=matched", code)
-		if l.msg != nil && !l.msg.Ack {
-			oldRows := a.lineRows(l)
-			l.msg.Ack = true
-			a.saveSourceMessages(l.owner)
-			a.dirty = true
-			a.adjustScrolledLineFor(l.owner, l, oldRows)
-		}
+		a.markLineAcked(l)
 		return
 	}
 	a.logDebug("ack", "ack=%08x result=early", code)

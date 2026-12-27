@@ -390,9 +390,10 @@ func TestAckBeforeEchoLine(t *testing.T) {
 	app := testApp()
 	feedLogRaw(t, app, ackPacket(9, false)) // heard before the send reply creates the line
 	l := app.addMsg(1, &message{Timestamp: 100, Sender: "me", Message: "hi bob"})
+	app.dirty = false
 	app.markAck(l, 9)
-	if !l.msg.Ack {
-		t.Fatal("early ACK did not mark the line")
+	if !l.msg.Ack || !app.dirty {
+		t.Fatalf("early ACK did not mark/redraw the line: ack=%v dirty=%v", l.msg.Ack, app.dirty)
 	}
 }
 
