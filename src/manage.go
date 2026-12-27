@@ -27,12 +27,36 @@ func splitFirstField(s string) (first, rest string, ok bool) {
 	return s[:i], rest, rest != ""
 }
 
+// startManage runs one companion management operation in submission order.
+func (a *App) startManage(fn func()) {
+	prev := a.managePrev
+	turn := make(chan struct{})
+	a.managePrev = turn
+	go func() {
+		defer close(turn)
+		if prev != nil {
+			<-prev
+		}
+		a.manageMu.Lock()
+		defer a.manageMu.Unlock()
+		fn()
+	}()
+}
+
+// markContactsReloaded requests another contact reload when a management
+// update lands while one is already in flight.
+func (a *App) markContactsReloaded() {
+	if a.contactsReloading {
+		a.contactsReloadAgain = true
+	}
+}
+
 func (a *App) advertCommand(flood bool) {
 	what := "0hop"
 	if flood {
 		what = "flood"
 	}
-	go func() {
+	a.startManage(func() {
 		_, err := a.rfRequest(companion.SendSelfAdvertCommand{Flood: flood}.ToBytes(),
 			5*time.Second, companion.RespOk, companion.RespErr)
 		if err != nil {
@@ -44,7 +68,7 @@ func (a *App) advertCommand(flood bool) {
 		a.post(func() {
 			a.logInfo("mesh", "sent %s advert", what)
 		})
-	}()
+	})
 }
 
 func (a *App) newChannelCommand(arg string) {
@@ -96,13 +120,8 @@ func (a *App) newChannelCommand(arg string) {
 	var secret [16]byte
 	copy(secret[:], entry.PSK)
 	maxCh := a.maxChannels
-	if maxCh <= 0 {
-		maxCh = 8
-	}
 
-	go func() {
-		a.manageMu.Lock()
-		defer a.manageMu.Unlock()
+	a.startManage(func() {
 		idx, err := a.freeChannelSlot(maxCh)
 		if err != nil {
 			a.post(func() {
@@ -131,7 +150,7 @@ func (a *App) newChannelCommand(arg string) {
 			a.logInfo("mesh", "new channel %s %s", pskHex, name)
 			a.dirty = true
 		})
-	}()
+	})
 }
 
 func (a *App) freeChannelSlot(maxCh int) (int, error) {
@@ -182,6 +201,14 @@ func (a *App) newContactCommand(typ byte, arg string) {
 		a.logWarn("ui", "contact already exists: %s", name)
 		return
 	}
+	if a.pendingContactAdds == nil {
+		a.pendingContactAdds = make(map[[32]byte]bool)
+	}
+	if a.pendingContactAdds[pub] {
+		a.logWarn("ui", "contact already exists: %s", name)
+		return
+	}
+	a.pendingContactAdds[pub] = true
 	now := uint32(time.Now().Unix())
 	added := contact{
 		Name: name, Pub: pub, Type: typ, OutPathLen: outPathUnknown, LastModified: now,
@@ -191,24 +218,33 @@ func (a *App) newContactCommand(typ byte, arg string) {
 		OutPathLen: outPathUnknown, Name: name, LastModified: now,
 	}
 	keyHex := strings.ToUpper(hex.EncodeToString(pub[:]))
-	go func() {
-		a.manageMu.Lock()
-		defer a.manageMu.Unlock()
+	a.startManage(func() {
 		_, err := a.rfRequest(upd.ToBytes(), 5*time.Second, companion.RespOk, companion.RespErr)
 		if err != nil {
 			a.post(func() {
+				delete(a.pendingContactAdds, pub)
 				a.logError("mesh", "add %s %s: %v", contactTypeName(typ), keyHex, err)
 			})
 			return
 		}
 		a.post(func() {
-			if !a.hasContactPub(pub) {
+			delete(a.pendingContactAdds, pub)
+			found := false
+			for i := range a.contacts {
+				if a.contacts[i].Pub == pub {
+					a.contacts[i] = added
+					found = true
+					break
+				}
+			}
+			if !found {
 				a.contacts = append(a.contacts, added)
 			}
+			a.markContactsReloaded()
 			a.logInfo("mesh", "new %s %s %s", contactTypeName(typ), keyHex, name)
 			a.dirty = true
 		})
-	}()
+	})
 }
 
 func (a *App) channelByIndex(idx int) (chanInfo, bool) {
@@ -243,9 +279,7 @@ func (a *App) removeEntry(e listEntry) {
 		}
 		pskHex := strings.ToUpper(hex.EncodeToString(ch.PSK))
 		a.logInfo("mesh", "removed channel %s %s", pskHex, ch.Name)
-		go func() {
-			a.manageMu.Lock()
-			defer a.manageMu.Unlock()
+		a.startManage(func() {
 			var zero [16]byte
 			_, err := a.rfRequest(
 				companion.SetChannelCommand{ChannelIdx: byte(ch.Idx), Secret: zero}.ToBytes(),
@@ -267,7 +301,7 @@ func (a *App) removeEntry(e listEntry) {
 				delete(a.manualChans, ch.Idx)
 				a.dirty = true
 			})
-		}()
+		})
 		return
 	}
 
@@ -275,9 +309,7 @@ func (a *App) removeEntry(e listEntry) {
 	keyHex := strings.ToUpper(hex.EncodeToString(c.Pub[:]))
 	kind := contactTypeName(c.Type)
 	a.logInfo("mesh", "removed %s %s %s", kind, keyHex, c.Name)
-	go func() {
-		a.manageMu.Lock()
-		defer a.manageMu.Unlock()
+	a.startManage(func() {
 		a.contactMu.Lock()
 		defer a.contactMu.Unlock()
 		_, err := a.rfRequest(
@@ -297,9 +329,10 @@ func (a *App) removeEntry(e listEntry) {
 				}
 			}
 			a.contacts = kept
+			a.markContactsReloaded()
 			a.dirty = true
 		})
-	}()
+	})
 }
 
 func (a *App) favoriteCommand(arg string) {
@@ -325,9 +358,7 @@ func (a *App) favoriteCommand(arg string) {
 	c := matches[0].contact
 	keyHex := strings.ToUpper(hex.EncodeToString(c.Pub[:]))
 	var newFlags byte
-	go func() {
-		a.manageMu.Lock()
-		defer a.manageMu.Unlock()
+	a.startManage(func() {
 		err := a.updateContact(c, func(upd *companion.AddUpdateContactCommand) {
 			upd.Flags ^= contactFlagFavourite
 			newFlags = upd.Flags
@@ -346,11 +377,12 @@ func (a *App) favoriteCommand(arg string) {
 					break
 				}
 			}
+			a.markContactsReloaded()
 			action := "unset"
 			if newFlags&contactFlagFavourite != 0 {
 				action = "set"
 			}
 			a.logInfo("mesh", "%s favorite %s %s", action, keyHex, c.Name)
 		})
-	}()
+	})
 }

@@ -289,6 +289,72 @@ func TestRemoveCommands(t *testing.T) {
 	}
 }
 
+func TestManageCommandsStayInOrder(t *testing.T) {
+	release := make(chan struct{})
+	started := make(chan struct{}, 1)
+	link, cmds := manageLink(t, func(cmd []byte) [][]byte {
+		if len(cmd) >= 2 && cmd[0] == companion.CmdSendSelfAdvert && cmd[1] == 0 {
+			started <- struct{}{}
+			<-release
+		}
+		return [][]byte{{companion.RespOk}}
+	})
+	app := testApp()
+	app.link = link
+
+	app.command("a0")
+	first := nextManageCommand(t, cmds)
+	if first[0] != companion.CmdSendSelfAdvert || first[1] != 0 {
+		t.Fatalf("first command = %x, want a0 advert", first)
+	}
+	<-started
+	app.command("af")
+	select {
+	case cmd := <-cmds:
+		t.Fatalf("second command ran before first finished: %x", cmd)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	second := nextManageCommand(t, cmds)
+	if second[0] != companion.CmdSendSelfAdvert || second[1] != 1 {
+		t.Fatalf("second command = %x, want af advert", second)
+	}
+	runUpdates(t, app)
+}
+
+func TestNewContactRejectsDuplicateWhilePending(t *testing.T) {
+	release := make(chan struct{})
+	started := make(chan struct{}, 1)
+	link, cmds := manageLink(t, func(cmd []byte) [][]byte {
+		if len(cmd) > 0 && cmd[0] == companion.CmdAddUpdateContact {
+			started <- struct{}{}
+			<-release
+		}
+		return [][]byte{{companion.RespOk}}
+	})
+	app := testApp()
+	app.link = link
+	key := pubHex(7)
+
+	app.command("nr " + key + " first")
+	cmd := nextManageCommand(t, cmds)
+	if cmd[0] != companion.CmdAddUpdateContact {
+		t.Fatalf("first command = %x, want add contact", cmd)
+	}
+	<-started
+	app.command("nr " + key + " second")
+	select {
+	case cmd := <-cmds:
+		t.Fatalf("duplicate add sent command while first pending: %x", cmd)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	runUpdates(t, app)
+	if len(app.contacts) != 1 || app.contacts[0].Name != "first" {
+		t.Fatalf("contacts = %+v, want first only", app.contacts)
+	}
+}
+
 func TestFavoriteToggle(t *testing.T) {
 	key := pub(3)
 	current := companion.ContactResponse{

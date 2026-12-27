@@ -183,11 +183,12 @@ type App struct {
 	input  []rune
 	curPos int
 
-	sendMu    sync.Mutex    // serializes sends so a scope override cannot interleave
-	sendPrev  chan struct{} // completion turn of the previously submitted send
-	contactMu sync.Mutex    // serializes contact read-modify-write updates
-	manageMu  sync.Mutex    // serializes add/remove/toggle commands
-	updates   *updateQueue  // closures posted by background work, applied in order
+	sendMu     sync.Mutex    // serializes sends so a scope override cannot interleave
+	sendPrev   chan struct{} // completion turn of the previously submitted send
+	contactMu  sync.Mutex    // serializes contact read-modify-write updates
+	manageMu   sync.Mutex    // serializes add/remove/toggle commands
+	managePrev chan struct{} // completion turn of the previously submitted manage command
+	updates    *updateQueue  // closures posted by background work, applied in order
 
 	mqtt atomic.Int32 // MQTT broker state: mqttConnecting/Up
 
@@ -195,9 +196,10 @@ type App struct {
 	channels    []chanInfo
 	maxChannels int // companion channel slots, from device info
 
-	manualChans    map[int]bool      // companion channel indexes with "manual"
-	manualContacts map[[32]byte]bool // contact public keys with "manual"
-	self           string
+	manualChans        map[int]bool      // companion channel indexes with "manual"
+	manualContacts     map[[32]byte]bool // contact public keys with "manual"
+	pendingContactAdds map[[32]byte]bool // queued contact adds reserved before completion
+	self               string
 
 	quit    bool
 	dirty   bool
