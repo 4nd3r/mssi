@@ -194,7 +194,7 @@ type App struct {
 
 	contacts    []contact // replaced wholesale by contact reloads (UI-owned)
 	channels    []chanInfo
-	maxChannels int // companion channel slots, from device info
+	maxChannels int // companion channel slot count from device info; 0 = unknown
 
 	manualChans        map[int]bool      // companion channel indexes with "manual"
 	manualContacts     map[[32]byte]bool // contact public keys with "manual"
@@ -248,15 +248,14 @@ type App struct {
 func NewApp(scr tcell.Screen, link *Link, d dirs, cfg *scopeConfig) *App {
 	debugAll, debugMods := resolveDebug(cfg.debug, cfg.debugMods)
 	a := &App{
-		scr:         scr,
-		updates:     newUpdateQueue(),
-		dirty:       true,
-		stop:        make(chan struct{}),
-		dirs:        d,
-		scopes:      cfg,
-		maxChannels: 8,
-		debug:       debugAll,
-		debugMods:   debugMods,
+		scr:       scr,
+		updates:   newUpdateQueue(),
+		dirty:     true,
+		stop:      make(chan struct{}),
+		dirs:      d,
+		scopes:    cfg,
+		debug:     debugAll,
+		debugMods: debugMods,
 	}
 	a.slots = make([]*slot, len(slotKeys))
 	for i := range a.slots {

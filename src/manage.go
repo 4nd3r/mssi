@@ -153,15 +153,23 @@ func (a *App) newChannelCommand(arg string) {
 	})
 }
 
+func isChannelNotFound(res result) bool {
+	e, ok := res.Resp.Data.(companion.ErrResponse)
+	return ok && e.HasErrorCode && e.ErrorCode == companion.ErrCodeNotFound
+}
+
 func (a *App) freeChannelSlot(maxCh int) (int, error) {
-	for i := 0; i < maxCh; i++ {
+	limit := maxCh
+	if limit <= 0 {
+		limit = 256
+	}
+	for i := 0; i < limit; i++ {
 		res, err := a.rfRequest(
 			companion.GetChannelCommand{ChannelIdx: byte(i)}.ToBytes(),
 			5*time.Second, companion.RespChannelInfo, companion.RespErr)
 		if err != nil {
-			if e, ok := res.Resp.Data.(companion.ErrResponse); ok && e.HasErrorCode &&
-				e.ErrorCode == companion.ErrCodeNotFound {
-				return i, nil
+			if isChannelNotFound(res) {
+				return 0, errors.New("no free channel slot")
 			}
 			return 0, fmt.Errorf("probe channel %d: %w", i, err)
 		}

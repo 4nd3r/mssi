@@ -203,7 +203,7 @@ func (a *App) Init() error {
 	a.devKey = hex.EncodeToString(self.PublicKey[:])
 	a.loadHistorySource(a.slots[0].source, a.devKey)
 
-	maxCh := 8
+	maxCh := 0
 	var devInfo companion.DeviceInfoResponse
 	hasDevInfo := false
 	if res, e := a.link.Request(
@@ -247,11 +247,21 @@ func (a *App) Init() error {
 		countText(len(contacts), "contact", "contacts"))
 
 	channelsRead := a.beginRead("mesh", "channels")
-	for i := 0; i < maxCh; i++ {
+	chLimit := maxCh
+	if chLimit <= 0 {
+		chLimit = 256 // unknown capacity: probe until NotFound
+	}
+	for i := 0; i < chLimit; i++ {
 		res, e := a.link.Request(
 			companion.GetChannelCommand{ChannelIdx: byte(i)}.ToBytes(),
 			5*time.Second, companion.RespChannelInfo, companion.RespErr)
 		if e != nil {
+			if isChannelNotFound(res) {
+				break
+			}
+			if maxCh <= 0 {
+				break
+			}
 			continue
 		}
 		ch, ok := res.Resp.Data.(companion.ChannelInfoResponse)

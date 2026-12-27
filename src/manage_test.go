@@ -117,7 +117,7 @@ func TestNewChannelCommands(t *testing.T) {
 					ChannelIdx: 0, Name: "Public", Secret: [16]byte{9},
 				}.ToBytes()}
 			}
-			return [][]byte{{companion.RespErr, companion.ErrCodeNotFound}}
+			return [][]byte{companion.ChannelInfoResponse{ChannelIdx: cmd[1]}.ToBytes()}
 		case companion.CmdSetChannel:
 			return [][]byte{{companion.RespOk}}
 		}
@@ -168,7 +168,7 @@ func TestNewChannelCommands(t *testing.T) {
 		}
 		switch cmd[0] {
 		case companion.CmdGetChannel:
-			return [][]byte{{companion.RespErr, companion.ErrCodeNotFound}}
+			return [][]byte{companion.ChannelInfoResponse{ChannelIdx: cmd[1]}.ToBytes()}
 		case companion.CmdSetChannel:
 			return [][]byte{{companion.RespOk}}
 		}
@@ -192,6 +192,81 @@ func TestNewChannelCommands(t *testing.T) {
 	runUpdates(t, app2)
 	if len(app2.channels) != 1 || app2.channels[0].Name != "private name" {
 		t.Fatalf("local channels = %+v", app2.channels)
+	}
+}
+
+func TestNewChannelUnknownCapacityProbesUntilEmpty(t *testing.T) {
+	link, cmds := manageLink(t, func(cmd []byte) [][]byte {
+		switch cmd[0] {
+		case companion.CmdGetChannel:
+			idx := cmd[1]
+			switch {
+			case idx < 9:
+				return [][]byte{companion.ChannelInfoResponse{
+					ChannelIdx: idx, Name: "occupied", Secret: [16]byte{idx + 1},
+				}.ToBytes()}
+			case idx == 9:
+				return [][]byte{companion.ChannelInfoResponse{ChannelIdx: idx}.ToBytes()}
+			default:
+				return [][]byte{{companion.RespErr, companion.ErrCodeNotFound}}
+			}
+		case companion.CmdSetChannel:
+			return [][]byte{{companion.RespOk}}
+		}
+		return nil
+	})
+	app := testApp()
+	app.link = link
+	app.command("nc #test")
+	for i := byte(0); i < 10; i++ {
+		cmd := nextManageCommand(t, cmds)
+		if cmd[0] != companion.CmdGetChannel || cmd[1] != i {
+			t.Fatalf("probe %d = %x, want GetChannel", i, cmd)
+		}
+	}
+	cmd := nextManageCommand(t, cmds)
+	if cmd[0] != companion.CmdSetChannel || cmd[1] != 9 {
+		t.Fatalf("set command = %x, want SetChannel 9", cmd)
+	}
+	runUpdates(t, app)
+	if len(app.channels) != 1 || app.channels[0].Idx != 9 || app.channels[0].Name != "#test" {
+		t.Fatalf("local channels = %+v", app.channels)
+	}
+}
+
+func TestNewChannelNotFoundIsFullNotFree(t *testing.T) {
+	link, cmds := manageLink(t, func(cmd []byte) [][]byte {
+		switch cmd[0] {
+		case companion.CmdGetChannel:
+			if cmd[1] == 0 {
+				return [][]byte{companion.ChannelInfoResponse{
+					ChannelIdx: 0, Name: "Public", Secret: [16]byte{9},
+				}.ToBytes()}
+			}
+			return [][]byte{{companion.RespErr, companion.ErrCodeNotFound}}
+		case companion.CmdSetChannel:
+			return [][]byte{{companion.RespOk}}
+		}
+		return nil
+	})
+	app := testApp()
+	app.link = link
+	app.command("nc #test")
+	for i := byte(0); i < 2; i++ {
+		cmd := nextManageCommand(t, cmds)
+		if cmd[0] != companion.CmdGetChannel || cmd[1] != i {
+			t.Fatalf("probe %d = %x, want GetChannel", i, cmd)
+		}
+	}
+	select {
+	case cmd := <-cmds:
+		t.Fatalf("NotFound slot was written: %x", cmd)
+	case <-time.After(100 * time.Millisecond):
+	}
+	runUpdates(t, app)
+	got := strings.Join(app.slots[0].texts(), "\n")
+	if !strings.Contains(got, "no free channel slot") {
+		t.Fatalf("control log = %q, want no free channel slot", got)
 	}
 }
 
