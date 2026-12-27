@@ -63,6 +63,34 @@ func TestSetContactPath(t *testing.T) {
 	}
 }
 
+// Full-key path updates must not touch another contact sharing the prefix or
+// write the path-change line into the wrong conversation.
+func TestSetLocalPathUsesFullPubkey(t *testing.T) {
+	app := testApp()
+	pubA := pub(1)
+	pubB := pub(1)
+	pubB[31] = 2
+	prefix := [6]byte{1, 1, 1, 1, 1, 1}
+	app.contacts = []contact{{Name: "a", Pub: pubA}, {Name: "b", Pub: pubB}}
+	app.slots[1].target = &target{kind: contactKind, name: "b", prefix: prefix}
+	app.cur = 1
+
+	app.setLocalPathByPub(pubB, meshcore.MakePathLen(1, 2), []byte{0xaa, 0xbb})
+	if app.contacts[0].OutPathKnown || app.contacts[0].pathString() != "FLOOD" {
+		t.Fatalf("first contact changed: %+v", app.contacts[0])
+	}
+	if got := app.contacts[1].pathString(); got != "AA,BB" {
+		t.Fatalf("second contact path = %q, want AA,BB", got)
+	}
+	if got := app.slots[1].texts(); len(got) != 1 ||
+		!strings.HasSuffix(got[0], " b path set from FLOOD to AA,BB") {
+		t.Fatalf("slot = %q", got)
+	}
+	if src := app.findSource(contactSourceKey(pubA)); src != nil && len(src.lines) != 0 {
+		t.Fatalf("wrong conversation got lines: %q", src.texts())
+	}
+}
+
 // No path-change line is emitted when the resolved state is unchanged.
 func TestSetLocalPathNoChangeSilent(t *testing.T) {
 	app := testApp()

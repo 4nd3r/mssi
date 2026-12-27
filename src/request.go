@@ -713,7 +713,7 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 				return
 			}
 			a.post(func() {
-				a.setLocalPath(prefix, outPathUnknown, nil)
+				a.setLocalPathByPub(c.Pub, outPathUnknown, nil)
 				a.logDebug("mesh", "path reset %s", who)
 			})
 		}()
@@ -747,7 +747,7 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 				return
 			}
 			a.post(func() {
-				a.setLocalPath(prefix, pathLen, path)
+				a.setLocalPathByPub(c.Pub, pathLen, path)
 				a.logDebug("mesh", "path advert %s ts=%d len=%d path=%X", who, ap.RecvTimestamp, pathLen, path)
 			})
 		}()
@@ -770,7 +770,7 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 			return
 		}
 		a.post(func() {
-			a.setLocalPath(prefix, pathLen, path)
+			a.setLocalPathByPub(c.Pub, pathLen, path)
 			a.logDebug("mesh", "path set %s len=%d path=%X", who, pathLen, path)
 		})
 	}()
@@ -779,11 +779,25 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 // setLocalPath updates the local contact mirror after a successful path write
 // and reports the resulting path state in the contact's slot.
 func (a *App) setLocalPath(prefix [6]byte, pathLen byte, path []byte) {
-	pathLen = canonicalPathLen(pathLen)
 	cur, ok := a.contactByPrefix(prefix)
 	if !ok {
 		return
 	}
+	a.applyLocalPath(cur, pathLen, path)
+}
+
+// setLocalPathByPub is setLocalPath by full public key, so contacts sharing a
+// six-byte prefix never update each other's stored path.
+func (a *App) setLocalPathByPub(pub [32]byte, pathLen byte, path []byte) {
+	cur, ok := a.contactByPub(pub)
+	if !ok {
+		return
+	}
+	a.applyLocalPath(cur, pathLen, path)
+}
+
+func (a *App) applyLocalPath(cur contact, pathLen byte, path []byte) {
+	pathLen = canonicalPathLen(pathLen)
 	oldPath := cur.pathString()
 	cur.OutPathLen = pathLen
 	cur.OutPathKnown = pathLen != outPathUnknown
@@ -793,7 +807,7 @@ func (a *App) setLocalPath(prefix [6]byte, pathLen byte, path []byte) {
 	}
 	a.setContactPath(cur)
 	if newPath := cur.pathString(); newPath != oldPath {
-		a.requestResultLines(prefix, []string{"path set from " + oldPath + " to " + newPath})
+		a.requestContactResultLines(cur, []string{"path set from " + oldPath + " to " + newPath})
 	}
 }
 
@@ -843,7 +857,16 @@ func (a *App) requestResult(prefix [6]byte, text string) {
 // data-slot line in the contact's slot. A late reply opens the contact's slot
 // again (unless the contact is manual), so it is not missed.
 func (a *App) requestResultLines(prefix [6]byte, lines []string) {
-	src := a.sourceForContactPrefix(prefix)
+	a.addRequestResultLines(a.sourceForContactPrefix(prefix), lines)
+}
+
+// requestContactResultLines routes result lines by full contact identity, so
+// contacts sharing a six-byte prefix keep separate transcripts.
+func (a *App) requestContactResultLines(c contact, lines []string) {
+	a.addRequestResultLines(a.sourceForContact(c), lines)
+}
+
+func (a *App) addRequestResultLines(src *source, lines []string) {
 	if a.autoBindSource(src) < 0 && !a.sourceManual(src) {
 		for _, text := range lines {
 			a.logWarn("mesh", "no free slot: %s", text)

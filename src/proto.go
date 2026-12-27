@@ -390,14 +390,20 @@ func (a *App) replaceContacts(contacts []contact) {
 	a.logInfo("mesh", "%s", countText(len(contacts), "contact", "contacts"))
 }
 
-// hasContactPub reports whether the current contact list contains pub.
-func (a *App) hasContactPub(pub [32]byte) bool {
+// contactByPub returns the contact with the full public key pub.
+func (a *App) contactByPub(pub [32]byte) (contact, bool) {
 	for _, c := range a.contacts {
 		if c.Pub == pub {
-			return true
+			return c, true
 		}
 	}
-	return false
+	return contact{}, false
+}
+
+// hasContactPub reports whether the current contact list contains pub.
+func (a *App) hasContactPub(pub [32]byte) bool {
+	_, ok := a.contactByPub(pub)
+	return ok
 }
 
 // rfRequest serializes a request-mode RF request with channel/contact sends so
@@ -745,7 +751,7 @@ func (a *App) handlePush(r companion.Response) {
 							return
 						}
 						a.post(func() {
-							a.setLocalPath(c.PubKeyPrefix, pathLen, path)
+							a.setLocalPathByPub(lc.Pub, pathLen, path)
 						})
 					}()
 				}
@@ -797,14 +803,14 @@ func (a *App) refreshContactPath(r companion.Response) {
 		}
 		fresh := contactFromResponse(c)
 		a.post(func() {
-			old, ok := a.contactByPrefix(fresh.prefix6())
+			old, ok := a.contactByPub(fresh.Pub)
 			if !ok {
 				return
 			}
 			oldPath := old.pathString()
 			a.setContactPath(fresh)
 			if newPath := fresh.pathString(); newPath != oldPath {
-				a.requestResultLines(fresh.prefix6(), []string{"path set from " + oldPath + " to " + newPath})
+				a.requestContactResultLines(fresh, []string{"path set from " + oldPath + " to " + newPath})
 			}
 		})
 	}()
