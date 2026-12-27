@@ -50,6 +50,7 @@ var requestHelpLines = []string{
 	"c   !clock",
 	"m   !mma [from] [to]",
 	"p   !path [(r)eset|(a)dvert|(0)hop|(d)iscover|path]",
+	"h   !help",
 }
 
 // maxPendingReqs caps outstanding tag-correlated requests so unanswered sends

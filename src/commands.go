@@ -144,15 +144,20 @@ func (a *App) command(text string) {
 }
 
 var helpLines = []string{
-	"   nc, nu, nr, nm, ns     [key] <[#]name>   create channels and contacts",
-	"l, lc, lu, lr, lm, ls, lf [query]           list channels and contacts",
-	"o, oc, ou, or, om, os, of [query]           open channels and contacts",
-	"r, rc, ru, rr, rm, rs     <query>           remove channels and contacts",
+	"nc #name | nc <psk> <name>          create channel",
+	"nu <pubkey> <name>                 create user contact",
+	"nr <pubkey> <name>                 create repeater contact",
+	"nm <pubkey> <name>                 create room contact",
+	"ns <pubkey> <name>                 create sensor contact",
+	"l, lc, lu, lr, lm, ls, lf [query]  list channels and contacts",
+	"o, oc, ou, or, om, os, of [query]  open channels and contacts",
+	"r, rc, ru, rr, rm, rs <query>      remove channels and contacts",
 	"",
 	"ff <query>   toggle contact favorite flag",
 	"",
 	"a0   send 0hop advert",
 	"af   send flood advert",
+	"h    show all control-slot commands",
 }
 
 func (a *App) printHelp() {

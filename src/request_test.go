@@ -824,6 +824,7 @@ func TestRequestHelp(t *testing.T) {
 			"c   !clock",
 			"m   !mma [from] [to]",
 			"p   !path [(r)eset|(a)dvert|(0)hop|(d)iscover|path]",
+			"h   !help",
 		} {
 			if !strings.HasSuffix(got[i+1], " rpt "+want) {
 				t.Errorf("%s line %d = %q, want suffix %q", verb, i+1, got[i+1], " rpt "+want)
