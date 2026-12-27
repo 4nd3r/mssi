@@ -7,8 +7,22 @@ package main
 import (
 	"encoding/hex"
 	"fmt"
+	"strconv"
 	"strings"
 )
+
+const (
+	unknownChannelPrefix = "channel:"
+	unknownContactPrefix = "contact:"
+)
+
+func unknownChannelID(idx int) string {
+	return unknownChannelPrefix + strconv.Itoa(idx)
+}
+
+func unknownContactID(prefix [6]byte) string {
+	return unknownContactPrefix + hex.EncodeToString(prefix[:])
+}
 
 // sourceKey identifies a conversation by its full channel PSK or contact
 // public key, never by companion channel index or public key prefix.
@@ -25,9 +39,9 @@ func (t *target) sourceKey() sourceKey {
 	if id == "" {
 		switch t.kind {
 		case channelKind:
-			id = fmt.Sprintf("channel:%d", t.chIdx)
+			id = unknownChannelID(t.chIdx)
 		case contactKind:
-			id = "contact:" + hex.EncodeToString(t.prefix[:])
+			id = unknownContactID(t.prefix)
 		}
 	}
 	return sourceKey{kind: t.kind, id: id}
@@ -40,7 +54,7 @@ func channelKeyID(ch chanInfo) string {
 	if len(ch.PSK) == 16 {
 		return hex.EncodeToString(ch.PSK)
 	}
-	return fmt.Sprintf("channel:%d", ch.Idx)
+	return unknownChannelID(ch.Idx)
 }
 
 func channelSourceKey(ch chanInfo) sourceKey {
@@ -48,7 +62,7 @@ func channelSourceKey(ch chanInfo) sourceKey {
 }
 
 func unknownChannelSourceKey(idx int) sourceKey {
-	return sourceKey{kind: channelKind, id: fmt.Sprintf("channel:%d", idx)}
+	return sourceKey{kind: channelKind, id: unknownChannelID(idx)}
 }
 
 func contactKeyID(pub [32]byte) string {
@@ -60,7 +74,7 @@ func contactSourceKey(pub [32]byte) sourceKey {
 }
 
 func unknownContactSourceKey(prefix [6]byte) sourceKey {
-	return sourceKey{kind: contactKind, id: "contact:" + hex.EncodeToString(prefix[:])}
+	return sourceKey{kind: contactKind, id: unknownContactID(prefix)}
 }
 
 func (a *App) sourceMap() map[sourceKey]*source {
@@ -94,20 +108,44 @@ func (a *App) findSource(key sourceKey) *source {
 	return a.sources[key]
 }
 
+// adoptSource rekeys a visible/background source from its fallback key to its
+// full identity. It returns nil when no fallback source exists.
+func (a *App) adoptSource(oldKey, key sourceKey) *source {
+	src := a.findSource(oldKey)
+	if src == nil {
+		return nil
+	}
+	delete(a.sourceMap(), oldKey)
+	a.migrateSourceState(src, oldKey.id, key.id)
+	src.target.id = key.id
+	a.rememberSource(src)
+	return src
+}
+
+func (a *App) migrateFreshState(oldKey, key sourceKey) {
+	if oldKey == key {
+		return
+	}
+	if err := a.migrateStateFiles(oldKey.id, key.id); err != nil {
+		a.noteStateErr(fmt.Errorf("migrate state %s: %w", oldKey.id, err))
+	}
+}
+
+func newContactTarget(prefix [6]byte, name, id string) *target {
+	return &target{kind: contactKind, name: name, id: id, prefix: prefix}
+}
+
 // sourceForChannel returns the source for the channel at companion index idx,
 // creating and loading it on first use. A known channel is identified by its
 // full PSK, so reuse of its index for another channel never reuses its source.
 func (a *App) sourceForChannel(idx int) *source {
-	var key sourceKey
-	target := &target{kind: channelKind, name: a.channelName(idx), chIdx: idx}
+	key := unknownChannelSourceKey(idx)
+	target := &target{kind: channelKind, name: a.channelName(idx), chIdx: idx, id: key.id}
 	if ch, ok := a.channelByIndex(idx); ok {
 		key = channelSourceKey(ch)
 		target.id = key.id
 		target.name = ch.displayName()
 		target.chIdx = ch.Idx
-	} else {
-		key = unknownChannelSourceKey(idx)
-		target.id = key.id
 	}
 	if src := a.findSource(key); src != nil {
 		src.target.chIdx = target.chIdx
@@ -117,17 +155,11 @@ func (a *App) sourceForChannel(idx int) *source {
 	// A prefix/index-only target from an earlier unknown state is carried over
 	// when the full identity becomes known.
 	if oldKey := unknownChannelSourceKey(idx); oldKey != key {
-		if src := a.findSource(oldKey); src != nil {
-			delete(a.sourceMap(), oldKey)
-			a.migrateSourceState(src, oldKey.id, key.id)
-			src.target.id = key.id
+		if src := a.adoptSource(oldKey, key); src != nil {
 			src.target.chIdx = target.chIdx
-			a.rememberSource(src)
 			return src
 		}
-		if err := a.migrateStateFiles(oldKey.id, key.id); err != nil {
-			a.noteStateErr(fmt.Errorf("migrate state %s: %w", oldKey.id, err))
-		}
+		a.migrateFreshState(oldKey, key)
 	}
 	src := &source{target: target}
 	a.loadSourceState(src, key.id)
@@ -144,17 +176,11 @@ func (a *App) sourceForContact(c contact) *source {
 		return src
 	}
 	oldKey := unknownContactSourceKey(c.prefix6())
-	if src := a.findSource(oldKey); src != nil {
-		delete(a.sourceMap(), oldKey)
-		a.migrateSourceState(src, oldKey.id, key.id)
-		src.target.id = key.id
-		a.rememberSource(src)
+	if src := a.adoptSource(oldKey, key); src != nil {
 		return src
 	}
-	if err := a.migrateStateFiles(oldKey.id, key.id); err != nil {
-		a.noteStateErr(fmt.Errorf("migrate state %s: %w", oldKey.id, err))
-	}
-	src := &source{target: a.contactTarget(c.prefix6(), c.displayName(), key.id)}
+	a.migrateFreshState(oldKey, key)
+	src := &source{target: newContactTarget(c.prefix6(), c.displayName(), key.id)}
 	a.loadSourceState(src, key.id)
 	return src
 }
@@ -171,7 +197,7 @@ func (a *App) sourceForContactPrefix(prefix [6]byte) *source {
 		a.rememberSource(src)
 		return src
 	}
-	src := &source{target: a.contactTarget(prefix, a.contactName(prefix), key.id)}
+	src := &source{target: newContactTarget(prefix, a.contactName(prefix), key.id)}
 	a.loadSourceState(src, key.id)
 	return src
 }
@@ -210,7 +236,7 @@ func (a *App) contactForTarget(t *target) (contact, bool) {
 				return c, true
 			}
 		}
-		if !strings.HasPrefix(t.id, "contact:") {
+		if !strings.HasPrefix(t.id, unknownContactPrefix) {
 			return contact{}, false
 		}
 	}

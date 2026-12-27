@@ -186,7 +186,6 @@ type App struct {
 	sendMu     sync.Mutex    // serializes sends so a scope override cannot interleave
 	sendPrev   chan struct{} // completion turn of the previously submitted send
 	contactMu  sync.Mutex    // serializes contact read-modify-write updates
-	manageMu   sync.Mutex    // serializes add/remove/toggle commands
 	managePrev chan struct{} // completion turn of the previously submitted manage command
 	updates    *updateQueue  // closures posted by background work, applied in order
 

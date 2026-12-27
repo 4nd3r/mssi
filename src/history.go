@@ -18,11 +18,7 @@ func (a *App) migrateSourceState(src *source, oldID, newID string) {
 	if src == nil {
 		return
 	}
-	if oldID == "" || newID == "" || oldID == newID {
-		src.histSource = newID
-		return
-	}
-	if a.dirs.state == "" || a.devKey == "" {
+	if oldID == "" || newID == "" || oldID == newID || a.dirs.state == "" || a.devKey == "" {
 		src.histSource = newID
 		return
 	}
@@ -32,20 +28,20 @@ func (a *App) migrateSourceState(src *source, oldID, newID string) {
 	for i, kind := range kinds {
 		oldPaths[i] = a.dirs.stateFile(a.devKey, kind, oldID)
 		newPaths[i] = a.dirs.stateFile(a.devKey, kind, newID)
-		if _, err := os.Stat(newPaths[i]); err == nil {
+		if exists, err := pathExists(newPaths[i]); err != nil {
+			a.noteStateErr(fmt.Errorf("migrate state %s: %w", oldID, err))
+			return
+		} else if exists {
 			a.logWarn("state", "migrate %s: destination %s exists", oldID, newID)
 			return
-		} else if !errors.Is(err, os.ErrNotExist) {
+		}
+		exists, err := pathExists(oldPaths[i])
+		if err != nil {
 			a.noteStateErr(fmt.Errorf("migrate state %s: %w", oldID, err))
 			return
 		}
-		if _, err := os.Stat(oldPaths[i]); err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				oldPaths[i] = ""
-				continue
-			}
-			a.noteStateErr(fmt.Errorf("migrate state %s: %w", oldID, err))
-			return
+		if !exists {
+			oldPaths[i] = ""
 		}
 	}
 	var moved [][2]string
@@ -96,6 +92,31 @@ func pathExists(path string) (bool, error) {
 }
 
 func (a *App) migrateHistoryFile(oldPath, newPath string) error {
+	return migratePath(oldPath, newPath, func() error {
+		oldHist, err := readHistoryFile(oldPath)
+		if err != nil {
+			return err
+		}
+		newHist, err := readHistoryFile(newPath)
+		if err != nil {
+			return err
+		}
+		oldInfo, oldStatErr := os.Stat(oldPath)
+		newInfo, newStatErr := os.Stat(newPath)
+		var merged []string
+		if oldStatErr == nil && newStatErr == nil && oldInfo.ModTime().After(newInfo.ModTime()) {
+			merged = append(append([]string{}, newHist...), oldHist...)
+		} else {
+			merged = append(append([]string{}, oldHist...), newHist...)
+		}
+		if len(merged) > maxPromptHistory {
+			merged = merged[len(merged)-maxPromptHistory:]
+		}
+		return writeHistory(newPath, merged)
+	})
+}
+
+func migratePath(oldPath, newPath string, merge func() error) error {
 	oldExists, err := pathExists(oldPath)
 	if err != nil || !oldExists {
 		return err
@@ -107,26 +128,7 @@ func (a *App) migrateHistoryFile(oldPath, newPath string) error {
 	if !newExists {
 		return os.Rename(oldPath, newPath)
 	}
-	oldHist, err := readHistoryFile(oldPath)
-	if err != nil {
-		return err
-	}
-	newHist, err := readHistoryFile(newPath)
-	if err != nil {
-		return err
-	}
-	oldInfo, oldStatErr := os.Stat(oldPath)
-	newInfo, newStatErr := os.Stat(newPath)
-	var merged []string
-	if oldStatErr == nil && newStatErr == nil && oldInfo.ModTime().After(newInfo.ModTime()) {
-		merged = append(append([]string{}, newHist...), oldHist...)
-	} else {
-		merged = append(append([]string{}, oldHist...), newHist...)
-	}
-	if len(merged) > maxPromptHistory {
-		merged = merged[len(merged)-maxPromptHistory:]
-	}
-	if err := writeHistory(newPath, merged); err != nil {
+	if err := merge(); err != nil {
 		return err
 	}
 	return os.Remove(oldPath)
@@ -140,44 +142,32 @@ func sameMessage(a, b *message) bool {
 }
 
 func (a *App) migrateMessagesFile(oldPath, newPath string) error {
-	oldExists, err := pathExists(oldPath)
-	if err != nil || !oldExists {
-		return err
-	}
-	newExists, err := pathExists(newPath)
-	if err != nil {
-		return err
-	}
-	if !newExists {
-		return os.Rename(oldPath, newPath)
-	}
-	oldMsgs, err := readMessages(oldPath)
-	if err != nil {
-		return err
-	}
-	newMsgs, err := readMessages(newPath)
-	if err != nil {
-		return err
-	}
-	merged := append(append([]*message{}, newMsgs...), oldMsgs...)
-	sort.SliceStable(merged, func(i, j int) bool {
-		return merged[i].Timestamp < merged[j].Timestamp
-	})
-	deduped := merged[:0]
-	for _, m := range merged {
-		if len(deduped) > 0 && sameMessage(deduped[len(deduped)-1], m) {
-			continue
+	return migratePath(oldPath, newPath, func() error {
+		oldMsgs, err := readMessages(oldPath)
+		if err != nil {
+			return err
 		}
-		deduped = append(deduped, m)
-	}
-	merged = deduped
-	if len(merged) > maxMessageHistory {
-		merged = merged[len(merged)-maxMessageHistory:]
-	}
-	if err := writeMessages(newPath, merged); err != nil {
-		return err
-	}
-	return os.Remove(oldPath)
+		newMsgs, err := readMessages(newPath)
+		if err != nil {
+			return err
+		}
+		merged := append(append([]*message{}, newMsgs...), oldMsgs...)
+		sort.SliceStable(merged, func(i, j int) bool {
+			return merged[i].Timestamp < merged[j].Timestamp
+		})
+		deduped := merged[:0]
+		for _, m := range merged {
+			if len(deduped) > 0 && sameMessage(deduped[len(deduped)-1], m) {
+				continue
+			}
+			deduped = append(deduped, m)
+		}
+		merged = deduped
+		if len(merged) > maxMessageHistory {
+			merged = merged[len(merged)-maxMessageHistory:]
+		}
+		return writeMessages(newPath, merged)
+	})
 }
 
 // historyMove walks the current source's prompt history; d > 0 goes back in time.

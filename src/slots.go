@@ -97,12 +97,6 @@ func (a *App) noChat(t *target) bool {
 	return ok && (c.Type == advTypeRepeater || c.Type == advTypeSensor)
 }
 
-// contactTarget builds the identity of a prefix-only contact target. Input mode
-// is view/session state on the slot, initialised when the source is bound.
-func (a *App) contactTarget(prefix [6]byte, name, id string) *target {
-	return &target{kind: contactKind, name: name, id: id, prefix: prefix}
-}
-
 // defaultModeForTarget is the initial input mode for a newly bound slot:
 // repeaters and sensors start in request mode; rooms and companions in chat.
 func (a *App) defaultModeForTarget(t *target) int {

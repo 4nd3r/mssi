@@ -37,8 +37,6 @@ func (a *App) startManage(fn func()) {
 		if prev != nil {
 			<-prev
 		}
-		a.manageMu.Lock()
-		defer a.manageMu.Unlock()
 		fn()
 	}()
 }
@@ -205,16 +203,12 @@ func (a *App) newContactCommand(typ byte, arg string) {
 	}
 	var pub [32]byte
 	copy(pub[:], key)
-	if a.hasContactPub(pub) {
+	if a.hasContactPub(pub) || a.pendingContactAdds[pub] {
 		a.logWarn("ui", "contact already exists: %s", name)
 		return
 	}
 	if a.pendingContactAdds == nil {
 		a.pendingContactAdds = make(map[[32]byte]bool)
-	}
-	if a.pendingContactAdds[pub] {
-		a.logWarn("ui", "contact already exists: %s", name)
-		return
 	}
 	a.pendingContactAdds[pub] = true
 	now := uint32(time.Now().Unix())
