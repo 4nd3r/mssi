@@ -899,8 +899,10 @@ func (a *App) statusLines(prefix [6]byte, data []byte) []string {
 		)
 		return lines
 	}
-	if s, err := meshcore.ParseRoomStats(data); err == nil {
-		return roomStatsLines(s)
+	if c.Type != advTypeRoom {
+		if s, err := meshcore.ParseRoomStats(data); err == nil {
+			return roomStatsLines(s)
+		}
 	}
 	return []string{hexUpper(data)}
 }
