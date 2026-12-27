@@ -430,6 +430,29 @@ func TestNewContactRejectsDuplicateWhilePending(t *testing.T) {
 	}
 }
 
+// The MQTT decoder reads a locked snapshot while the UI replaces/removes
+// channels; the final state still contains the replaced channel.
+func TestChannelListConcurrentUpdate(t *testing.T) {
+	app := testApp()
+	app.channels = []chanInfo{{Idx: 0, Name: "Public"}}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 100; i++ {
+			app.removeChannel(0)
+			app.replaceChannel(chanInfo{Idx: 0, Name: "Public"})
+		}
+	}()
+	for i := 0; i < 100; i++ {
+		_ = app.channelSnapshot()
+	}
+	<-done
+	got := app.channelSnapshot()
+	if len(got) != 1 || got[0].Idx != 0 || got[0].Name != "Public" {
+		t.Fatalf("final channels = %+v", got)
+	}
+}
+
 func TestFavoriteToggle(t *testing.T) {
 	key := pub(3)
 	current := companion.ContactResponse{

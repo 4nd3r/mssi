@@ -274,10 +274,10 @@ func (a *App) Init() error {
 		}
 		// Channels get no slot at startup: one is opened when a message
 		// arrives or when the user opens it with "o", like a contact.
-		a.channels = append(a.channels, chanInfo{Idx: i, Name: ch.Name, PSK: entry.PSK, Hash: entry.Hash})
+		a.replaceChannel(chanInfo{Idx: i, Name: ch.Name, PSK: entry.PSK, Hash: entry.Hash})
 	}
 	a.finishRead(channelsRead, levelInfo, "mesh", "%s",
-		countText(len(a.channels), "channel", "channels"))
+		countText(len(a.channelSnapshot()), "channel", "channels"))
 	a.syncClock()
 
 	// Slots listed in the config are opened (and pinned) up front, then the

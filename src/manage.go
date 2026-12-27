@@ -137,13 +137,7 @@ func (a *App) newChannelCommand(arg string) {
 			return
 		}
 		a.post(func() {
-			kept := a.channels[:0]
-			for _, ch := range a.channels {
-				if ch.Idx != idx {
-					kept = append(kept, ch)
-				}
-			}
-			a.channels = append(kept, chanInfo{Idx: idx, Name: name, PSK: psk, Hash: hash})
+			a.replaceChannel(chanInfo{Idx: idx, Name: name, PSK: psk, Hash: hash})
 			delete(a.manualChans, idx)
 			a.logInfo("mesh", "new channel %s %s", pskHex, name)
 			a.dirty = true
@@ -258,6 +252,40 @@ func (a *App) channelByIndex(idx int) (chanInfo, bool) {
 	return chanInfo{}, false
 }
 
+// channelSnapshot returns a stable copy of the configured channel list for
+// background readers such as MQTT packet decoding.
+func (a *App) channelSnapshot() []chanInfo {
+	a.channelsMu.RLock()
+	defer a.channelsMu.RUnlock()
+	return append([]chanInfo(nil), a.channels...)
+}
+
+// replaceChannel records ch at its companion index, replacing any stale entry.
+func (a *App) replaceChannel(ch chanInfo) {
+	a.channelsMu.Lock()
+	defer a.channelsMu.Unlock()
+	kept := a.channels[:0]
+	for _, cur := range a.channels {
+		if cur.Idx != ch.Idx {
+			kept = append(kept, cur)
+		}
+	}
+	a.channels = append(kept, ch)
+}
+
+// removeChannel drops the channel at companion index idx.
+func (a *App) removeChannel(idx int) {
+	a.channelsMu.Lock()
+	defer a.channelsMu.Unlock()
+	kept := a.channels[:0]
+	for _, cur := range a.channels {
+		if cur.Idx != idx {
+			kept = append(kept, cur)
+		}
+	}
+	a.channels = kept
+}
+
 func contactTypeName(t byte) string {
 	switch t {
 	case advTypeChat:
@@ -293,13 +321,7 @@ func (a *App) removeEntry(e listEntry) {
 				return
 			}
 			a.post(func() {
-				kept := a.channels[:0]
-				for _, cur := range a.channels {
-					if cur.Idx != ch.Idx {
-						kept = append(kept, cur)
-					}
-				}
-				a.channels = kept
+				a.removeChannel(ch.Idx)
 				delete(a.manualChans, ch.Idx)
 				a.dirty = true
 			})

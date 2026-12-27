@@ -245,7 +245,7 @@ func (a *App) decodeObservedPacket(topic string, payload []byte) (mqttObservatio
 	if a.scopes != nil {
 		scope = a.scopes.scopeOf(pkt)
 	}
-	for _, ch := range a.channels {
+	for _, ch := range a.channelSnapshot() {
 		if len(ch.PSK) == 0 || ch.Hash != gt.ChannelHash {
 			continue
 		}

@@ -1,7 +1,8 @@
 // Core data model: the App, its sources and visible slots, lines, target kinds,
 // the ordered queue of posted UI updates and the low-level line helpers. The UI
 // goroutine owns App state except atomic mqtt and link I/O; background
-// goroutines post closures through updateQueue. See source.go/slots.go for the
+// goroutines post closures through updateQueue. Channel reads on the MQTT
+// decode goroutine use a locked snapshot. See source.go/slots.go for the
 // source/slot split and ui.go/render.go for loop and output.
 
 package main
@@ -193,7 +194,8 @@ type App struct {
 
 	contacts    []contact // replaced wholesale by contact reloads (UI-owned)
 	channels    []chanInfo
-	maxChannels int // companion channel slot count from device info; 0 = unknown
+	channelsMu  sync.RWMutex // guards channels against background MQTT decoding reads
+	maxChannels int          // companion channel slot count from device info; 0 = unknown
 
 	manualChans        map[int]bool      // companion channel indexes with "manual"
 	manualContacts     map[[32]byte]bool // contact public keys with "manual"
