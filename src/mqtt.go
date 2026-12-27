@@ -253,11 +253,7 @@ func (a *App) decodeObservedPacket(topic string, payload []byte) (mqttObservatio
 		if err != nil {
 			continue
 		}
-		full := m.Text
-		if m.Sender != "" {
-			full = m.Sender + ": " + m.Text
-		}
-		nick, body, _ := splitNick(full)
+		nick, body := splitChannelText(m.Sender, m.Text)
 		return mqttObservation{
 			key:      chanKey{ch: ch.Idx, ts: m.Timestamp, sender: nick, text: textKey(body)},
 			sender:   nick,
@@ -316,7 +312,7 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 		// own send arriving before its echo can merge/count early; that rare
 		// ambiguity is accepted rather than tracking pending sends.
 		if i := a.autoBindSource(src); i < 0 && !a.sourceManual(src) {
-			a.logWarn("mesh", "no free slot: %s", a.formatChannel(obs.key.ts, obs.sender+": "+obs.text))
+			a.logWarn("mesh", "no free slot: %s", chatLine(obs.key.ts, obs.sender, obs.text))
 		}
 		l, merged := a.addMsgSrcMerged(src, &message{
 			Timestamp: obs.key.ts,

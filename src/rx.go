@@ -231,14 +231,7 @@ func (a *App) groupRx(pkt *meshcore.Packet) {
 func (a *App) groupDecoded(chIdx int, m *meshcore.GroupTextPayload, pkt *meshcore.Packet) {
 	// Rebuild the text exactly as the firmware wrote it, then split it the same
 	// way delivered messages are split, so both paths agree on the sender.
-	full := m.Text
-	if m.Sender != "" {
-		full = m.Sender + ": " + m.Text
-	}
-	nick, body, ok := splitNick(full)
-	if !ok {
-		nick, body = "", full
-	}
+	nick, body := splitChannelText(m.Sender, m.Text)
 	key := chanKey{ch: chIdx, ts: m.Timestamp, sender: nick, text: textKey(body)}
 
 	// Our own send is identified by the echo line we created for this exact

@@ -88,6 +88,29 @@ func TestDecodeObservedPacket(t *testing.T) {
 	}
 }
 
+// A senderless channel payload (no "nick: " prefix) keeps its full body.
+func TestDecodeObservedPacketWithoutSender(t *testing.T) {
+	app, psk, entry, _ := channelApp(t)
+	pkt := scopedPacket(t, psk, entry.Hash, 1702, "", "hello without colon", 1, nil)
+	raw, err := pkt.ToBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(mqttEnvelope{Raw: hex.EncodeToString(raw), Direction: "rx"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	observer := strings.Repeat("cd", 32)
+	got, ok := app.decodeObservedPacket("meshcore/TLL/"+observer+"/packets", payload)
+	if !ok {
+		t.Fatal("senderless packet not decoded")
+	}
+	if got.key != (chanKey{ch: 0, ts: 1702, sender: "", text: "hello without colon"}) ||
+		got.sender != "" || got.text != "hello without colon" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 func observation(key chanKey, sender, text, observer string) mqttObservation {
 	return mqttObservation{key: key, sender: sender, text: text, observer: observer}
 }

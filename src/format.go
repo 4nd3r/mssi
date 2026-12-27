@@ -128,6 +128,20 @@ func splitNick(text string) (nick, body string, ok bool) {
 	return nick, strings.TrimPrefix(text[i+1:], " "), true
 }
 
+// splitChannelText extracts the sender from a channel message carried as the
+// group payload's separate Sender and Text fields. A message with no sender
+// prefix keeps its full text with an empty nick.
+func splitChannelText(sender, text string) (nick, body string) {
+	full := text
+	if sender != "" {
+		full = sender + ": " + text
+	}
+	if nick, body, ok := splitNick(full); ok {
+		return nick, body
+	}
+	return "", full
+}
+
 func fmtTime(t time.Time) string { return t.Format("15:04:05") }
 
 // fmtUnix renders an epoch-seconds timestamp in local time; zero means never.

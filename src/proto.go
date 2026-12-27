@@ -935,10 +935,7 @@ func (a *App) channelMessage(idx int, ts uint32, pathLen byte, text string) {
 }
 
 func (a *App) channelMessageFrom(idx int, ts uint32, pathLen byte, text string, fromCache bool) {
-	nick, body, ok := splitNick(text)
-	if !ok {
-		nick, body = "", text
-	}
+	nick, body := splitChannelText("", text)
 	key := chanKey{ch: idx, ts: ts, sender: nick, text: textKey(body)}
 	src := a.sourceForChannel(idx)
 	if i := a.autoBindSource(src); i < 0 && !a.sourceManual(src) {
@@ -1007,10 +1004,7 @@ func replyText(txtType byte, text string) string {
 // formatChannel renders a channel message as "HH:MM:SS nick message", taking
 // the nick from the text before the first colon.
 func (a *App) formatChannel(ts uint32, text string) string {
-	nick, body, ok := splitNick(text)
-	if !ok {
-		nick, body = "", text
-	}
+	nick, body := splitChannelText("", text)
 	return chatLine(ts, nick, body)
 }
 
