@@ -344,6 +344,23 @@ func TestKnownChannelMigratesFallbackStateOnFreshLoad(t *testing.T) {
 	}
 }
 
+func TestFallbackTargetSlotKey(t *testing.T) {
+	app := testApp()
+	c := contact{Name: "bob", Pub: pub(2)}
+	app.contacts = []contact{c}
+	prefix := c.prefix6()
+	app.slots[1].target = &target{
+		kind: contactKind, name: "020202020202",
+		id: unknownContactID(prefix), prefix: prefix,
+	}
+	app.command("l")
+	lines := app.slots[0].lines
+	l := lines[len(lines)-1]
+	if got := l.meta(); got != "FLOOD 1" {
+		t.Fatalf("listing meta = %q, want FLOOD 1", got)
+	}
+}
+
 func TestUnknownSourceHistoryPersists(t *testing.T) {
 	app, _ := stateApp(t)
 	prefix := [6]byte{0xde, 0xad, 0xbe, 0xef, 0x01, 0x02}

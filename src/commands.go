@@ -370,7 +370,9 @@ func (a *App) attachSlotKeys(es []listEntry) {
 				if _, ok := keyBySource[srcKey]; !ok {
 					keyBySource[srcKey] = slotKey(i)
 				}
-			} else if _, ok := chKey[s.target.chIdx]; !ok {
+			}
+			if (s.target.id == "" || strings.HasPrefix(s.target.id, unknownChannelPrefix)) &&
+				chKey[s.target.chIdx] == "" {
 				chKey[s.target.chIdx] = slotKey(i)
 			}
 		case contactKind:
@@ -379,7 +381,9 @@ func (a *App) attachSlotKeys(es []listEntry) {
 				if _, ok := keyBySource[srcKey]; !ok {
 					keyBySource[srcKey] = slotKey(i)
 				}
-			} else if _, ok := contactKey[s.target.prefix]; !ok {
+			}
+			if (s.target.id == "" || strings.HasPrefix(s.target.id, unknownContactPrefix)) &&
+				contactKey[s.target.prefix] == "" {
 				contactKey[s.target.prefix] = slotKey(i)
 			}
 		}
