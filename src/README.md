@@ -213,8 +213,7 @@ local and sends nothing to the companion.
 
 | command | effect |
 |---|---|
-| `p` | print path subcommand usage locally |
-| `p d` | discover the path and apply the received-via path to the contact |
+| `p` | discover the path and apply the received-via path to the contact |
 | `p r` | reset the contact path to flood |
 | `p a` | apply the cached advert path to the contact |
 | `p 0` | set a known zero-hop direct path |
@@ -412,8 +411,8 @@ lines stay dimmed as a whole until a repeat or MQTT observer confirms the send;
 our own plain contact chat lines (companion/user and room server) stay dimmed
 until the ACK arrives. Request-mode echoes that expect a reply stay dimmed until
 a matching reply arrives. CLI commands, local/no-air requests (`!help`, `!logout`,
-local `!path` forms) and refused requests have no `confirm` list and are never
-dimmed.
+non-discovery `!path` forms) and refused requests have no `confirm` list and
+are never dimmed.
 
 Messages are sent once. `mssi` never retries a send automatically. To retry,
 recall the text with `up` and submit again. Submitting the same text to the

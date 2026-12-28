@@ -49,7 +49,7 @@ var requestHelpLines = []string{
 	"o   !owner",
 	"c   !clock",
 	"m   !mma [from] [to]",
-	"p   !path [(r)eset|(a)dvert|(0)hop|(d)iscover|path]",
+	"p   !path [(r)eset|(a)dvert|(0)hop|path]",
 }
 
 // maxPendingReqs caps outstanding tag-correlated requests so unanswered sends
@@ -266,11 +266,9 @@ func (a *App) runRequest(i int, text string) {
 }
 
 // canonicalPathArg expands short path subcommands to the canonical names shown
-// in the transcript: a -> advert, r -> reset, 0 -> 0hop, d -> discover.
+// in the transcript: a -> advert, r -> reset, 0 -> 0hop.
 func canonicalPathArg(arg string) string {
 	switch strings.ToLower(strings.TrimSpace(arg)) {
-	case "d", "discover":
-		return "discover"
 	case "r", "reset":
 		return "reset"
 	case "a", "advert":
@@ -632,7 +630,7 @@ func (a *App) updateContact(c contact, edit func(*companion.AddUpdateContactComm
 
 // doPath handles the request-mode "path" verb:
 //
-//	p d        discover path and store it on the contact
+//	p          discover path and store it on the contact
 //	p r        reset contact path to flood
 //	p a        apply the cached advert path to the contact
 //	p 0        set known zero-hop path
@@ -646,10 +644,6 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 	who := a.contactName(prefix)
 	arg = strings.TrimSpace(arg)
 	if arg == "" {
-		a.requestResultLines(prefix, []string{"(r)eset|(a)dvert|(0)hop|(d)iscover|path"})
-		return
-	}
-	if strings.EqualFold(arg, "d") || strings.EqualFold(arg, "discover") {
 		// Path discovery; when the response arrives, PUSH_PATH_DISCOVERY_RESPONSE
 		// applies the received-via path to the contact.
 		if a.pathApply == nil {
