@@ -91,13 +91,24 @@ func pathExists(path string) (bool, error) {
 	return false, err
 }
 
+func (a *App) readHistoryForMigration(path string) ([]string, error) {
+	hist, err := readHistoryFile(path)
+	if err == nil {
+		return hist, nil
+	}
+	if !a.quarantineStateFile(path, err) {
+		return nil, err
+	}
+	return nil, nil
+}
+
 func (a *App) migrateHistoryFile(oldPath, newPath string) error {
 	return migratePath(oldPath, newPath, func() error {
-		oldHist, err := readHistoryFile(oldPath)
+		oldHist, err := a.readHistoryForMigration(oldPath)
 		if err != nil {
 			return err
 		}
-		newHist, err := readHistoryFile(newPath)
+		newHist, err := a.readHistoryForMigration(newPath)
 		if err != nil {
 			return err
 		}
@@ -131,13 +142,27 @@ func migratePath(oldPath, newPath string, merge func() error) error {
 	if err := merge(); err != nil {
 		return err
 	}
-	return os.Remove(oldPath)
+	if err := os.Remove(oldPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 type messageIdentity struct {
 	Timestamp uint32
 	Sender    string
 	Message   string
+}
+
+func (a *App) readMessagesForMigration(path string) ([]*message, error) {
+	msgs, err := readMessages(path)
+	if err == nil {
+		return msgs, nil
+	}
+	if !a.quarantineStateFile(path, err) {
+		return nil, err
+	}
+	return nil, nil
 }
 
 // mergeMessageFields combines metadata from a duplicate copy into dst.
@@ -182,11 +207,11 @@ func mergeMessageFields(dst, src *message) {
 
 func (a *App) migrateMessagesFile(oldPath, newPath string) error {
 	return migratePath(oldPath, newPath, func() error {
-		oldMsgs, err := readMessages(oldPath)
+		oldMsgs, err := a.readMessagesForMigration(oldPath)
 		if err != nil {
 			return err
 		}
-		newMsgs, err := readMessages(newPath)
+		newMsgs, err := a.readMessagesForMigration(newPath)
 		if err != nil {
 			return err
 		}

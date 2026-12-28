@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -412,6 +413,55 @@ func TestKnownContactMigrationMergesMetadataAndDedupes(t *testing.T) {
 	}
 	if src.lines[1].msg.Message != "other" || src.lines[2].msg.Message != "later" {
 		t.Fatalf("merged order = %q", src.texts())
+	}
+}
+
+func TestCorruptFallbackStateQuarantinedDuringMigration(t *testing.T) {
+	app, _ := stateApp(t)
+	c := contact{Name: "bob", Pub: pub(0x77), Type: advTypeChat}
+	newID := contactSourceKey(c.Pub).id
+	oldID := unknownContactSourceKey(c.prefix6()).id
+	newPath := app.dirs.stateFile(app.devKey, "messages", newID)
+	oldPath := app.dirs.stateFile(app.devKey, "messages", oldID)
+	if err := writeMessages(newPath, []*message{
+		{Timestamp: 2000, Sender: "bob", Message: "known"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(oldPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(oldPath, []byte(`[{"timestamp":"bad"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	next := testApp()
+	next.dirs = app.dirs
+	next.devKey = app.devKey
+	next.contacts = []contact{c}
+	src := next.sourceForContact(c)
+	if len(src.lines) != 1 || src.lines[0].msg.Message != "known" {
+		t.Fatalf("migrated lines = %q", src.texts())
+	}
+	if _, err := os.Stat(oldPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("corrupt fallback state still present: %v", err)
+	}
+	base := filepath.Base(oldPath)
+	entries, err := os.ReadDir(filepath.Dir(oldPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := false
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), base+".") {
+			backup = true
+		}
+	}
+	if !backup {
+		t.Fatal("corrupt fallback state was not quarantined")
+	}
+	if !strings.Contains(strings.Join(next.slots[0].texts(), "|"), "WARN state corrupted state file") {
+		t.Fatalf("control slot = %q, want corruption warning", next.slots[0].texts())
 	}
 }
 
