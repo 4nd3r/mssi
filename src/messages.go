@@ -205,12 +205,48 @@ func sameSenderContent(l *line, sender, text string) bool {
 	return l != nil && l.msg != nil && l.msg.Sender == sender && l.msg.Message == text
 }
 
+// absorbOwnEcho moves own-message provenance and confirmation expectations
+// onto a line that was created earlier from a broker observation.
+func absorbOwnEcho(dst, src *message) bool {
+	if !src.Own || dst.Own {
+		return false
+	}
+	dst.Own = true
+	changed := true
+	for _, c := range src.Confirm {
+		found := false
+		for _, cur := range dst.Confirm {
+			if cur == c {
+				found = true
+				break
+			}
+		}
+		if !found {
+			dst.Confirm = append(dst.Confirm, c)
+			changed = true
+		}
+	}
+	if dst.Scope == "" && src.Scope != "" {
+		dst.Scope = src.Scope
+		changed = true
+	}
+	if src.Obs > dst.Obs {
+		dst.Obs = src.Obs
+		changed = true
+	}
+	return changed
+}
+
 // mergeConsecutive folds a duplicate message into the source's last line.
 // The existing line and its meta stay as they are; Dup holds duplicate
 // timestamps, so another sighting of the same timestamp does not increment it.
 func (a *App) mergeConsecutive(src *source, l *line, m *message) *line {
 	oldRows := a.lineRows(l)
-	if !l.msg.addTimestamp(m.Timestamp) {
+	changed := l.msg.addTimestamp(m.Timestamp)
+	if absorbOwnEcho(l.msg, m) {
+		changed = true
+	}
+	if !changed {
 		return l
 	}
 	if i, _ := a.slotForSource(src); i >= 0 && i != a.cur {

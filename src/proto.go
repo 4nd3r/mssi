@@ -609,10 +609,11 @@ func (a *App) send(i int, text string) {
 			switch t.kind {
 			case channelKind:
 				a.trackSent(key, l)
-				if merged {
+				rec := a.chanMeta[key]
+				if merged && (rec == nil || rec.line != l) {
 					a.addLineObs(l, a.observerCount(key))
 				}
-				if rec := a.chanMeta[key]; rec != nil {
+				if rec != nil {
 					rec.skipMeta = true
 					a.attachChanLine(rec, l, true)
 				}

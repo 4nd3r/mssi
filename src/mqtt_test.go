@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -159,6 +161,71 @@ func TestPruneObserversRunsBelowCap(t *testing.T) {
 	app.pruneObservers()
 	if _, ok := app.observers[key]; ok {
 		t.Fatal("idle observer set below the cap was not pruned")
+	}
+}
+
+// TestBrokerBeforeEchoKeepsOwnState: a broker observation of our own send that
+// arrives before the send echo must not double-count the observer or leave the
+// line without Own/Confirm metadata.
+func TestBrokerBeforeEchoKeepsOwnState(t *testing.T) {
+	host, dev := net.Pipe()
+	t.Cleanup(func() { host.Close(); dev.Close() })
+	link := NewLink(host)
+	go link.Run()
+	cmdCh := make(chan []byte, 1)
+	respond := make(chan struct{})
+	go func() {
+		parser := companion.NewFrameParser()
+		buf := make([]byte, 512)
+		for {
+			n, err := dev.Read(buf)
+			if err != nil {
+				return
+			}
+			for _, f := range parser.Feed(buf[:n]) {
+				if len(f.Data) > 0 && f.Data[0] == companion.CmdSendChannelTxtMsg {
+					cmdCh <- append([]byte(nil), f.Data...)
+					<-respond
+					_, _ = dev.Write(mustFrame(companion.FrameTypeIncoming, []byte{companion.RespOk}))
+				}
+			}
+		}
+	}()
+
+	app := testApp()
+	app.link = link
+	app.self = "me"
+	app.scopes = newScopeConfig()
+	app.channels = []chanInfo{{Idx: 0, Name: "Public", PSK: []byte("0123456789abcdef")}}
+	app.slots[1].target = &target{kind: channelKind, name: "Public", chIdx: 0}
+	app.cur = 1
+
+	app.send(1, "hi")
+	var cmd []byte
+	select {
+	case cmd = <-cmdCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no channel send command")
+	}
+	ts := binary.LittleEndian.Uint32(cmd[3:7])
+	key := chanKey{ch: 0, ts: ts, sender: "me", text: "hi"}
+	app.observeChannelMessage(mqttObservation{
+		key: key, sender: "me", text: "hi", observer: strings.Repeat("a", 64),
+	})
+	close(respond)
+	runUpdates(t, app)
+
+	lines := app.slots[1].lines
+	if len(lines) != 1 {
+		t.Fatalf("lines = %d, want 1", len(lines))
+	}
+	m := lines[0].msg
+	if m == nil || !m.Own || m.Obs != 1 ||
+		strings.Join(m.Confirm, ",") != confirmObs+","+confirmReps {
+		t.Fatalf("own message after early broker observation = %+v", m)
+	}
+	if got := lines[0].meta(); got != "1o" {
+		t.Fatalf("meta = %q, want 1o", got)
 	}
 }
 
