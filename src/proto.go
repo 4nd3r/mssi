@@ -340,7 +340,29 @@ func (a *App) fetchContacts() ([]contact, error) {
 			out = append(out, contactFromResponse(c))
 		}
 	}
-	return out, nil
+	return dedupeContacts(out), nil
+}
+
+// dedupeContacts collapses repeated contact records by full public key, keeping
+// the newest LastModified. A tie keeps the later frame, matching journaled
+// firmware that emits the active version last.
+func dedupeContacts(in []contact) []contact {
+	if len(in) < 2 {
+		return in
+	}
+	out := make([]contact, 0, len(in))
+	at := make(map[[32]byte]int, len(in))
+	for _, c := range in {
+		if i, ok := at[c.Pub]; ok {
+			if c.LastModified >= out[i].LastModified {
+				out[i] = c
+			}
+			continue
+		}
+		at[c.Pub] = len(out)
+		out = append(out, c)
+	}
+	return out
 }
 
 // startContactsReload triggers a coalesced background reload of the complete
