@@ -192,11 +192,10 @@ type App struct {
 	input  []rune
 	curPos int
 
-	sendMu     sync.Mutex    // serializes sends so a scope override cannot interleave
-	sendPrev   chan struct{} // completion turn of the previously submitted send
-	contactMu  sync.Mutex    // serializes contact read-modify-write updates
-	managePrev chan struct{} // completion turn of the previously submitted manage command
-	updates    *updateQueue  // closures posted by background work, applied in order
+	sendMu    sync.Mutex    // serializes sends so a scope override cannot interleave
+	contactMu sync.Mutex    // serializes contact read-modify-write updates
+	rfPrev    chan struct{} // completion turn of the previously submitted RF operation
+	updates   *updateQueue  // closures posted by background work, applied in order
 
 	mqtt atomic.Int32 // MQTT broker state: mqttConnecting/Up
 

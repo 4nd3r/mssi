@@ -171,7 +171,7 @@ func (a *App) traceCommandSpec(spec traceSpec) {
 	cmd := companion.SendTracePathCommand{
 		Tag: tag, Auth: 0, Flags: spec.Flags, Path: spec.Path,
 	}
-	go func() {
+	a.queueRF(func() {
 		res, err := a.rfRequest(cmd.ToBytes(), 10*time.Second,
 			companion.RespSent, companion.RespErr)
 		if err != nil {
@@ -194,14 +194,15 @@ func (a *App) traceCommandSpec(spec traceSpec) {
 				pt.path, tag, timeout)
 			pt.timer = time.AfterFunc(timeout, func() {
 				a.post(func() {
-					if a.removePendingTrace(tag) == nil {
+					if a.pendingTraces[tag] != pt {
 						return
 					}
+					a.removePendingTrace(tag)
 					a.logError("mesh", "timeout waiting trace for path %s", pt.path)
 				})
 			})
 		})
-	}()
+	})
 }
 
 // traceResponse handles PUSH_CODE_TRACE_DATA: match the pending tag, format

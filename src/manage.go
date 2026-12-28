@@ -28,18 +28,7 @@ func splitFirstField(s string) (first, rest string, ok bool) {
 }
 
 // startManage runs one companion management operation in submission order.
-func (a *App) startManage(fn func()) {
-	prev := a.managePrev
-	turn := make(chan struct{})
-	a.managePrev = turn
-	go func() {
-		defer close(turn)
-		if prev != nil {
-			<-prev
-		}
-		fn()
-	}()
-}
+func (a *App) startManage(fn func()) { a.queueRF(fn) }
 
 // markContactsReloaded requests another contact reload when a management
 // update lands while one is already in flight.

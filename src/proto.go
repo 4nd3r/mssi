@@ -453,6 +453,22 @@ func (a *App) rfRequest(payload []byte, timeout time.Duration, accept ...byte) (
 	return a.link.Request(payload, timeout, accept...)
 }
 
+// queueRF runs one user-submitted RF operation after all earlier submissions.
+// The turn closes only when the whole operation (including any reply posts)
+// has finished, so ordering does not depend on goroutine scheduling.
+func (a *App) queueRF(fn func()) {
+	prev := a.rfPrev
+	turn := make(chan struct{})
+	a.rfPrev = turn
+	go func() {
+		defer close(turn)
+		if prev != nil {
+			<-prev
+		}
+		fn()
+	}()
+}
+
 // sendFailureText distinguishes a send timeout (the radio may have transmitted)
 // from a send that failed before going on the air.
 func sendFailureText(err error) string {
@@ -506,16 +522,7 @@ func (a *App) send(i int, text string) {
 		return
 	}
 
-	// Chain goroutines by submission order: goroutine scheduling must not
-	// reorder simultaneous sends on the wire.
-	prevSend := a.sendPrev
-	turn := make(chan struct{})
-	a.sendPrev = turn
-	go func() {
-		defer close(turn)
-		if prevSend != nil {
-			<-prevSend
-		}
+	a.queueRF(func() {
 		// One send at a time: a channel send may temporarily change the
 		// device's flood scope, which must not interleave with another send.
 		a.sendMu.Lock()
@@ -623,7 +630,7 @@ func (a *App) send(i int, text string) {
 				}
 			}
 		})
-	}()
+	})
 }
 
 // companionCLI runs one companion CLI command during startup and returns its
@@ -649,7 +656,7 @@ func (a *App) runCLI(text string) {
 		a.control("cli: not connected")
 		return
 	}
-	go func() {
+	a.queueRF(func() {
 		res, err := a.rfRequest(
 			companion.RunCLICommand{Command: text}.ToBytes(),
 			10*time.Second, companion.RespCLIReply, companion.RespErr)
@@ -669,7 +676,7 @@ func (a *App) runCLI(text string) {
 				}
 			}
 		})
-	}()
+	})
 }
 
 // sendScopePlan is the decision for one channel send, computed on the UI

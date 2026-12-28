@@ -301,7 +301,7 @@ func (a *App) doHelp(s *slot) {
 func (a *App) sendAwaitRequest(c contact, kind, label string, l *line, payload []byte, onSent func()) {
 	prefix := c.prefix6()
 	a.awaitReply(prefix, kind, l)
-	go func() {
+	a.queueRF(func() {
 		res, err := a.rfRequest(payload, 10*time.Second, companion.RespSent, companion.RespErr)
 		if err != nil {
 			a.post(func() {
@@ -317,7 +317,7 @@ func (a *App) sendAwaitRequest(c contact, kind, label string, l *line, payload [
 				onSent()
 			}
 		})
-	}()
+	})
 }
 
 // doLogin starts a login for the contact in a contact slot. Without a password
@@ -408,7 +408,7 @@ func (a *App) doLogout(s *slot) {
 		return
 	}
 	prefix := c.prefix6()
-	go func() {
+	a.queueRF(func() {
 		_, err := a.rfRequest(
 			companion.LogoutCommand{PublicKey: c.Pub}.ToBytes(),
 			10*time.Second, companion.RespOk, companion.RespErr)
@@ -422,7 +422,7 @@ func (a *App) doLogout(s *slot) {
 			a.logDebug("mesh", "logout sent %s", a.contactName(prefix))
 			a.requestResult(prefix, "logout OK")
 		})
-	}()
+	})
 }
 
 // doBinaryReq sends a CMD_SEND_BINARY_REQ and remembers the tag from RESP_SENT
@@ -435,7 +435,7 @@ func (a *App) doBinaryReq(s *slot, label string, reqData []byte, offset uint16, 
 	}
 	prefix := c.prefix6()
 	a.trackRequest(l)
-	go func() {
+	a.queueRF(func() {
 		res, err := a.rfRequest(
 			companion.SendBinaryReqCommand{PublicKey: c.Pub, RequestData: reqData}.ToBytes(),
 			10*time.Second, companion.RespSent, companion.RespErr)
@@ -460,7 +460,7 @@ func (a *App) doBinaryReq(s *slot, label string, reqData []byte, offset uint16, 
 				prefix: prefix, contact: c, label: label, offset: offset, line: l,
 			})
 		})
-	}()
+	})
 }
 
 // anonRequestData builds the ANON_REQ body for a request type. The server
@@ -504,7 +504,7 @@ func (a *App) doAnonReq(s *slot, label string, reqType byte, l *line) {
 	}
 	prefix := c.prefix6()
 	a.trackRequest(l)
-	go func() {
+	a.queueRF(func() {
 		res, err := a.rfRequest(
 			companion.SendAnonReqCommand{PublicKey: c.Pub, RequestData: data}.ToBytes(),
 			10*time.Second, companion.RespSent, companion.RespErr)
@@ -532,7 +532,7 @@ func (a *App) doAnonReq(s *slot, label string, reqType byte, l *line) {
 				prefix: prefix, contact: c, label: label, line: l,
 			})
 		})
-	}()
+	})
 }
 
 // parsePathSpec parses the argument of the path request command:
@@ -663,7 +663,7 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 		}
 		a.pathApply[prefix] = pathApplyRequest{contact: c, line: l}
 		a.awaitReply(prefix, replyDiscovery, l)
-		go func() {
+		a.queueRF(func() {
 			_, err := a.rfRequest(
 				companion.SendPathDiscoveryReqCommand{PublicKey: c.Pub}.ToBytes(),
 				10*time.Second, companion.RespSent, companion.RespErr)
@@ -680,12 +680,12 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 			a.post(func() {
 				a.logDebug("mesh", "path discovery sent %s", who)
 			})
-		}()
+		})
 		return
 	}
 	if strings.EqualFold(arg, "r") || strings.EqualFold(arg, "reset") {
 		delete(a.pathApply, prefix)
-		go func() {
+		a.queueRF(func() {
 			a.contactMu.Lock()
 			defer a.contactMu.Unlock()
 			_, err := a.rfRequest(
@@ -701,12 +701,12 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 				a.setLocalPathByPub(c.Pub, outPathUnknown, nil)
 				a.logDebug("mesh", "path reset %s", who)
 			})
-		}()
+		})
 		return
 	}
 	if strings.EqualFold(arg, "a") || strings.EqualFold(arg, "advert") {
 		delete(a.pathApply, prefix)
-		go func() {
+		a.queueRF(func() {
 			res, err := a.rfRequest(
 				companion.GetAdvertPathCommand{PublicKey: c.Pub}.ToBytes(),
 				5*time.Second, companion.RespAdvertPath, companion.RespErr)
@@ -735,7 +735,7 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 				a.setLocalPathByPub(c.Pub, pathLen, path)
 				a.logDebug("mesh", "path advert %s ts=%d len=%d path=%X", who, ap.RecvTimestamp, pathLen, path)
 			})
-		}()
+		})
 		return
 	}
 	delete(a.pathApply, prefix)
@@ -747,7 +747,7 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 		a.logWarn("ui", "path: %v", err)
 		return
 	}
-	go func() {
+	a.queueRF(func() {
 		if err := a.writeContactPath(c, pathLen, path); err != nil {
 			a.post(func() {
 				a.logError("mesh", "path %s: %v", who, err)
@@ -758,7 +758,7 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 			a.setLocalPathByPub(c.Pub, pathLen, path)
 			a.logDebug("mesh", "path set %s len=%d path=%X", who, pathLen, path)
 		})
-	}()
+	})
 }
 
 // setLocalPath updates the local contact mirror after a successful path write

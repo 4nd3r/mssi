@@ -1387,6 +1387,34 @@ func TestFormatBinaryReplyTruncatedACL(t *testing.T) {
 	}
 }
 
+func TestQueueRFSubmissionOrder(t *testing.T) {
+	app := testApp()
+	order := make(chan int, 2)
+	gate := make(chan struct{})
+	app.queueRF(func() {
+		order <- 1
+		<-gate
+	})
+	app.queueRF(func() { order <- 2 })
+	select {
+	case got := <-order:
+		if got != 1 {
+			t.Fatalf("first operation = %d, want 1", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("first operation did not start")
+	}
+	close(gate)
+	select {
+	case got := <-order:
+		if got != 2 {
+			t.Fatalf("second operation = %d, want 2", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("second operation did not run after first completed")
+	}
+}
+
 func TestBinaryReplyRoutesByFullContact(t *testing.T) {
 	app := testApp()
 	pubA := pub(1)
