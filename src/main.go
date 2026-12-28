@@ -2,7 +2,7 @@
 // radio. Startup resolves the connection target, creates the screen and App,
 // opens the transport, runs Init (startup device reads and clock sync), starts
 // MQTT and enters the UI loop. Each source file starts with its responsibility;
-// user-facing behavior is documented in README.md beside this file.
+// user-facing behavior is documented in docs/.
 package main
 
 import (
