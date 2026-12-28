@@ -106,6 +106,7 @@ func openBLE(ctx context.Context, mac string) (io.ReadWriteCloser, error) {
 	}
 	devicePath, findErr := findBLEDevice(objs, mac)
 	var connected bool
+	var ownsConnection bool
 	if findErr == nil {
 		var ok bool
 		connected, ok = variantBool(objs[devicePath]["org.bluez.Device1"], "Connected")
@@ -148,15 +149,19 @@ func openBLE(ctx context.Context, mac string) (io.ReadWriteCloser, error) {
 			connCtx, cancel := context.WithTimeout(ctx, bleConnectTimeout)
 			err := device.CallWithContext(connCtx, "org.bluez.Device1.Connect", 0).Err
 			cancel()
-			if err != nil && !isDBusError(err, "org.bluez.Error.AlreadyConnected") {
-				release(false, ctx.Err() != nil)
-				return nil, fmt.Errorf("ble %s: connect: %w", mac, err)
+			if err != nil {
+				if !isDBusError(err, "org.bluez.Error.AlreadyConnected") {
+					release(false, true)
+					return nil, fmt.Errorf("ble %s: connect: %w", mac, err)
+				}
+			} else {
+				ownsConnection = true
 			}
 		}
 	}
 
 	if err := waitBLEReady(ctx, device, bleSetupTimeout); err != nil {
-		release(false, true)
+		release(false, ownsConnection)
 		return nil, fmt.Errorf("ble %s: %w", mac, err)
 	}
 	stopDiscovery()
@@ -165,12 +170,12 @@ func openBLE(ctx context.Context, mac string) (io.ReadWriteCloser, error) {
 	// tree again to find the GATT paths.
 	objs, err = bluezObjects(ctx, bus)
 	if err != nil {
-		release(false, true)
+		release(false, ownsConnection)
 		return nil, fmt.Errorf("ble %s: %w", mac, err)
 	}
 	txPath, rxPath, err := findBLEUART(objs, devicePath)
 	if err != nil {
-		release(false, true)
+		release(false, ownsConnection)
 		return nil, fmt.Errorf("ble %s: %w", mac, err)
 	}
 	txChar = bus.Object(bluezService, txPath)
@@ -181,7 +186,7 @@ func openBLE(ctx context.Context, mac string) (io.ReadWriteCloser, error) {
 	bus.Signal(signals)
 	watching = true
 	if err := bus.AddMatchSignal(bleSignalMatch...); err != nil {
-		release(false, true)
+		release(false, ownsConnection)
 		return nil, fmt.Errorf("ble %s: watch signals: %w", mac, err)
 	}
 
@@ -198,7 +203,7 @@ func openBLE(ctx context.Context, mac string) (io.ReadWriteCloser, error) {
 			return rxChar.CallWithContext(ctx, "org.bluez.GattCharacteristic1.WriteValue",
 				0, payload, map[string]any{"type": "request"}).Err
 		},
-		closeFn: func() { release(true, true) },
+		closeFn: func() { release(true, ownsConnection) },
 	}
 	go b.watch()
 
