@@ -150,7 +150,7 @@ type chanInfo struct {
 // the firmware decide: it accepts host time when the device clock is behind,
 // and returns ERR_CODE_ILLEGAL_ARG (6) when the device clock is already ahead
 // or current (treated as no sync needed).
-func (a *App) syncClock() {
+func (a *App) syncClock() error {
 	host := uint32(time.Now().Unix())
 	res, err := a.link.Request(
 		companion.SetDeviceTimeCommand{EpochSecs: host}.ToBytes(),
@@ -159,12 +159,16 @@ func (a *App) syncClock() {
 		if e, ok := res.Resp.Data.(companion.ErrResponse); ok && e.HasErrorCode &&
 			e.ErrorCode == companion.ErrCodeIllegalArg {
 			a.logDebug("mesh", "clock sync not needed")
-			return
+			return nil
 		}
-		a.logWarn("mesh", "clock sync failed: %v", err)
-		return
+		if res.Resp.Code == companion.RespErr {
+			a.logWarn("mesh", "clock sync failed: %v", err)
+			return nil
+		}
+		return err
 	}
 	a.logInfo("mesh", "clock synced")
+	return nil
 }
 
 // Init reads the device state (plus a clock sync after the channel count when
@@ -259,6 +263,9 @@ func (a *App) Init() error {
 			if isChannelNotFound(res) {
 				break
 			}
+			if res.Resp.Code != companion.RespErr {
+				return e
+			}
 			if maxCh <= 0 {
 				break
 			}
@@ -278,7 +285,9 @@ func (a *App) Init() error {
 	}
 	a.finishRead(channelsRead, levelInfo, "mesh", "%s",
 		countText(len(a.channelSnapshot()), "channel", "channels"))
-	a.syncClock()
+	if err := a.syncClock(); err != nil {
+		return err
+	}
 
 	// Slots listed in the config are opened (and pinned) up front, then the
 	// manual channels/contacts are resolved so cached messages land silently.
@@ -286,33 +295,40 @@ func (a *App) Init() error {
 	a.applyManual()
 
 	// The node's default flood scope lets us name one region without config.
-	a.fetchDefaultScope()
+	if err := a.fetchDefaultScope(); err != nil {
+		return err
+	}
 	a.logScopeConfig()
 
 	// Show messages the device has been holding while nobody was connected.
 	a.logDebug("mesh", "drain state=start")
-	a.drainSync()
+	if err := a.drainSync(); err != nil {
+		return err
+	}
 
 	return nil
 }
 
 // fetchDefaultScope reads the device's default flood scope (name + key), so
 // packets in that scope can be labelled even without a scopes file entry.
-func (a *App) fetchDefaultScope() {
+func (a *App) fetchDefaultScope() error {
 	res, err := a.link.Request(
 		companion.GetDefaultFloodScopeCommand{}.ToBytes(),
 		5*time.Second, companion.RespDefaultFloodScope, companion.RespErr)
 	if err != nil {
-		a.logDebug("scope", "default=none reason=%q", err.Error())
-		return
+		if res.Resp.Code == companion.RespErr {
+			a.logDebug("scope", "default=none reason=%q", err.Error())
+			return nil
+		}
+		return err
 	}
 	scope, ok := res.Resp.Data.(companion.DefaultFloodScopeResponse)
 	if !ok || scope.Name == "" || len(scope.Key) != 16 {
 		a.logDebug("scope", "default=none")
-		return
+		return nil
 	}
 	if a.scopes == nil {
-		return
+		return nil
 	}
 	var key meshcore.RegionKey
 	copy(key[:], scope.Key)
@@ -320,6 +336,7 @@ func (a *App) fetchDefaultScope() {
 	a.defScope = normalizeScope(scope.Name)
 	a.defKey = append([]byte(nil), scope.Key...)
 	a.logInfo("scope", "default %s", a.defScope)
+	return nil
 }
 
 func (a *App) fetchContacts() ([]contact, error) {
@@ -881,7 +898,7 @@ func (a *App) nextMessage() (companion.Response, bool, error) {
 
 // drainSync consumes cached messages on the calling goroutine; used during
 // startup, before the UI loop is running.
-func (a *App) drainSync() {
+func (a *App) drainSync() error {
 	status := a.beginRead("mesh", "cached messages")
 	n := 0
 	for {
@@ -889,7 +906,14 @@ func (a *App) drainSync() {
 		if err != nil {
 			a.finishRead(status, levelWarn, "mesh",
 				"drain failed after %d cached messages: %v", n, err)
-			return
+			if a.link != nil {
+				select {
+				case <-a.link.Done:
+					return err
+				default:
+				}
+			}
+			return nil
 		}
 		if !ok {
 			switch n {
@@ -900,7 +924,7 @@ func (a *App) drainSync() {
 			default:
 				a.finishRead(status, levelInfo, "mesh", "%d cached messages", n)
 			}
-			return
+			return nil
 		}
 		a.incoming(r, true)
 		n++

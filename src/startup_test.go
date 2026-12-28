@@ -191,6 +191,59 @@ func TestNewAppWiring(t *testing.T) {
 	}
 }
 
+// TestInitFailsOnLinkLossDuringChannels: a transport failure during the
+// channel read must fail startup instead of continuing with a dead link.
+func TestInitFailsOnLinkLossDuringChannels(t *testing.T) {
+	host, dev := net.Pipe()
+	t.Cleanup(func() { host.Close(); dev.Close() })
+	link := NewLink(host)
+	go link.Run()
+	go func() {
+		parser := companion.NewFrameParser()
+		buf := make([]byte, 1024)
+		for {
+			n, err := dev.Read(buf)
+			if err != nil {
+				return
+			}
+			for _, f := range parser.Feed(buf[:n]) {
+				if len(f.Data) == 0 {
+					continue
+				}
+				switch f.Data[0] {
+				case companion.CmdAppStart:
+					dev.Write(mustFrame(companion.FrameTypeIncoming,
+						companion.SelfInfoResponse{Name: "fakedev", PublicKey: pub(9)}.ToBytes()))
+				case companion.CmdDeviceQuery:
+					dev.Write(mustFrame(companion.FrameTypeIncoming,
+						companion.DeviceInfoResponse{FirmwareVersion: 13, MaxChannels: 2}.ToBytes()))
+				case companion.CmdRunCLICommand:
+					dev.Write(mustFrame(companion.FrameTypeIncoming,
+						[]byte{companion.RespErr, companion.ErrCodeUnsupportedCmd}))
+				case companion.CmdGetContacts:
+					dev.Write(mustFrame(companion.FrameTypeIncoming,
+						companion.EndOfContactsResponse{}.ToBytes()))
+				case companion.CmdGetChannel:
+					_ = dev.Close()
+					return
+				}
+			}
+		}
+	}()
+
+	app := NewApp(nil, link, dirs{}, newScopeConfig())
+	done := make(chan error, 1)
+	go func() { done <- app.Init() }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("Init succeeded after link loss during channel read")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Init did not finish after link loss")
+	}
+}
+
 // TestInitClockNoSyncNeeded: the set command is fired every startup; when the
 // firmware refuses with ERR_CODE_ILLEGAL_ARG (already current/ahead), mssi logs
 // no sync and no warning.
