@@ -476,6 +476,8 @@ func (a *App) send(i int, text string) {
 
 	var plan sendScopePlan
 	var sendErr error
+	var peerPub [32]byte
+	var hasPeerPub bool
 	txtType := byte(companion.TxtTypePlain)
 	switch t.kind {
 	case channelKind:
@@ -490,9 +492,13 @@ func (a *App) send(i int, text string) {
 		// Command mode (#) sends CLI text like meshcore-cli: CLI_COMMAND to a
 		// companion, CLI_DATA to repeaters, rooms and sensors. Chat mode (>)
 		// sends a plain message. Request mode (!) never reaches send().
+		c, ok := a.contactForTarget(&t)
+		if ok {
+			peerPub, hasPeerPub = c.Pub, true
+		}
 		if mode == modeCLI {
 			txtType = companion.TxtTypeCLIData
-			if c, ok := a.contactForTarget(&t); ok && c.Type == advTypeChat {
+			if ok && c.Type == advTypeChat {
 				txtType = companion.TxtTypeCLICommand
 			}
 		}
@@ -576,8 +582,8 @@ func (a *App) send(i int, text string) {
 				a.logDebug("send", "channel=%s ts=%d scope=%q text=%q",
 					a.channelRef(t.chIdx), ts, scope, text)
 			} else {
-				if hasSent {
-					a.checkSentFlood(t.prefix, sr)
+				if hasSent && hasPeerPub {
+					a.checkSentFlood(peerPub, sr)
 				}
 				a.logDebug("send", "contact=%X ts=%d text=%q", t.prefix[:], ts, text)
 			}
@@ -777,27 +783,36 @@ func (a *App) handlePush(r companion.Response) {
 	case companion.PushPathDiscoveryResponse:
 		if c, ok := r.Data.(companion.PushPathDiscoveryResp); ok {
 			a.replyReceived(c.PubKeyPrefix, replyDiscovery)
-			a.requestResultLines(c.PubKeyPrefix, []string{
+			lines := []string{
 				"received via " + formatPath(c.OutPathLen, c.OutPath),
 				"replied via " + formatPath(c.InPathLen, c.InPath),
-			})
-			if a.pathApply[c.PubKeyPrefix] != nil {
+			}
+			entry := a.pathApply[c.PubKeyPrefix]
+			if entry.line != nil {
 				delete(a.pathApply, c.PubKeyPrefix)
-				if lc, ok := a.contactByPrefix(c.PubKeyPrefix); ok {
-					pathLen := canonicalPathLen(c.OutPathLen)
-					path := append([]byte(nil), c.OutPath...)
-					go func() {
-						if err := a.writeContactPath(lc, pathLen, path); err != nil {
-							a.post(func() {
-								a.logError("mesh", "path %s: %v", lc.Name, err)
-							})
-							return
-						}
+			}
+			var lc contact
+			hasContact := false
+			if entry.line != nil {
+				lc, hasContact = a.contactByPub(entry.contact.Pub)
+			}
+			if hasContact {
+				a.requestContactResultLines(lc, lines)
+				pathLen := canonicalPathLen(c.OutPathLen)
+				path := append([]byte(nil), c.OutPath...)
+				go func() {
+					if err := a.writeContactPath(lc, pathLen, path); err != nil {
 						a.post(func() {
-							a.setLocalPathByPub(lc.Pub, pathLen, path)
+							a.logError("mesh", "path %s: %v", lc.Name, err)
 						})
-					}()
-				}
+						return
+					}
+					a.post(func() {
+						a.setLocalPathByPub(lc.Pub, pathLen, path)
+					})
+				}()
+			} else {
+				a.requestResultLines(c.PubKeyPrefix, lines)
 			}
 		}
 	case companion.PushPathUpdated:

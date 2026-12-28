@@ -238,15 +238,15 @@ type App struct {
 	defScope string // device default scope name, shown for unassigned channels
 	defKey   []byte // device default scope key (16 bytes), if any
 
-	sentChan       map[chanKey]*line           // our own channel sends, by channel and timestamp
-	sentAt         map[chanKey]uint32          // local unix time each sentChan key was added
-	pendingReqs    map[uint32]pendingRequest   // binary/anon requests by RESP_SENT tag
-	pendingReqSeq  uint64                      // insertion sequence for pendingReqs eviction
-	earlyReqs      map[uint32][]byte           // binary replies that beat tag registration
-	earlyReqAt     map[uint32]uint32           // local unix time each earlyReqs entry arrived
-	consumedReqs   map[uint32]uint32           // tags already matched, ignore duplicate replies
-	pathApply      map[[6]byte]*line           // "path" discovery: apply reply path
-	pendingReplies map[pendingReplyKey][]*line // prefix-correlated replies (login/status/telemetry/discovery)
+	sentChan       map[chanKey]*line            // our own channel sends, by channel and timestamp
+	sentAt         map[chanKey]uint32           // local unix time each sentChan key was added
+	pendingReqs    map[uint32]pendingRequest    // binary/anon requests by RESP_SENT tag
+	pendingReqSeq  uint64                       // insertion sequence for pendingReqs eviction
+	earlyReqs      map[uint32][]byte            // binary replies that beat tag registration
+	earlyReqAt     map[uint32]uint32            // local unix time each earlyReqs entry arrived
+	consumedReqs   map[uint32]uint32            // tags already matched, ignore duplicate replies
+	pathApply      map[[6]byte]pathApplyRequest // "path" discovery: apply reply path
+	pendingReplies map[pendingReplyKey][]*line  // prefix-correlated replies (login/status/telemetry/discovery)
 	chanMeta       map[chanKey]*chanRec
 	observers      map[chanKey]map[string]bool // MQTT observers per channel message
 	observerAt     map[chanKey]uint32          // local unix time each observers key was added

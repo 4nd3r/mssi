@@ -1387,6 +1387,26 @@ func TestFormatBinaryReplyTruncatedACL(t *testing.T) {
 	}
 }
 
+func TestBinaryReplyRoutesByFullContact(t *testing.T) {
+	app := testApp()
+	pubA := pub(1)
+	pubB := pub(1)
+	pubB[31] = 2
+	a := contact{Name: "a", Pub: pubA, Type: advTypeRepeater}
+	b := contact{Name: "b", Pub: pubB, Type: advTypeRepeater}
+	app.contacts = []contact{a, b}
+	app.pendingReqs = map[uint32]pendingRequest{
+		1: {prefix: a.prefix6(), contact: b, label: "acl"},
+	}
+	app.binaryResponse(companion.PushBinaryResp{Tag: 1, ResponseData: []byte{1, 2, 3}})
+	if got := app.sourceForContact(b).texts(); len(got) != 1 || !strings.HasSuffix(got[0], " b 010203") {
+		t.Fatalf("b source = %q, want routed reply", got)
+	}
+	if got := app.findSource(contactSourceKey(pubA)); got != nil && len(got.lines) != 0 {
+		t.Fatalf("a source got reply: %q", got.texts())
+	}
+}
+
 func TestEarlyReqsBoundedAndIgnoresConsumed(t *testing.T) {
 	app := testApp()
 	prefix := [6]byte{9, 9, 9, 9, 9, 9}

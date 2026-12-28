@@ -303,8 +303,8 @@ func (a *App) forgetLine(l *line) {
 			delete(a.sentAt, k)
 		}
 	}
-	for k, ln := range a.pathApply {
-		if ln == l {
+	for k, req := range a.pathApply {
+		if req.line == l {
 			delete(a.pathApply, k)
 		}
 	}

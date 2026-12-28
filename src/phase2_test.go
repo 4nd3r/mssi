@@ -186,7 +186,7 @@ func TestTrimForgetsLineReferences(t *testing.T) {
 	app.chanMeta = make(map[chanKey]*chanRec)
 	app.chanMeta[key] = &chanRec{line: first}
 	p := [6]byte{1, 2, 3, 4, 5, 6}
-	app.pathApply = map[[6]byte]*line{p: first}
+	app.pathApply = map[[6]byte]pathApplyRequest{p: {line: first}}
 	if app.pendingAck == nil {
 		app.pendingAck = make(map[uint32]*line)
 	}

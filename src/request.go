@@ -57,15 +57,22 @@ var requestHelpLines = []string{
 // its echo stays dimmed/unconfirmed.
 const maxPendingReqs = 256
 
-// pendingRequest remembers which contact slot, label and echo line a
-// binary/anon request tag belongs to, so PUSH_CODE_BINARY_RESPONSE can be
-// labelled, routed and confirmed.
+// pendingRequest remembers which contact, label and echo line a binary/anon
+// request tag belongs to, so PUSH_CODE_BINARY_RESPONSE can be labelled, routed
+// and confirmed.
 type pendingRequest struct {
-	prefix [6]byte
-	label  string
-	offset uint16 // request-specific offset (neighbours)
-	line   *line
-	seq    uint64 // insertion order for oldest-eviction
+	prefix  [6]byte
+	contact contact
+	label   string
+	offset  uint16 // request-specific offset (neighbours)
+	line    *line
+	seq     uint64 // insertion order for oldest-eviction
+}
+
+// pathApplyRequest remembers the full contact a path discovery belongs to.
+type pathApplyRequest struct {
+	contact contact
+	line    *line
 }
 
 // trackPendingRequest registers a tagged request waiter, evicting the oldest
@@ -291,7 +298,8 @@ func (a *App) doHelp(s *slot) {
 
 // sendAwaitRequest registers l for a prefix-correlated reply, sends one
 // command expecting RESP_SENT, and reports its outcome on the UI goroutine.
-func (a *App) sendAwaitRequest(prefix [6]byte, kind, label string, l *line, payload []byte, onSent func()) {
+func (a *App) sendAwaitRequest(c contact, kind, label string, l *line, payload []byte, onSent func()) {
+	prefix := c.prefix6()
 	a.awaitReply(prefix, kind, l)
 	go func() {
 		res, err := a.rfRequest(payload, 10*time.Second, companion.RespSent, companion.RespErr)
@@ -304,7 +312,7 @@ func (a *App) sendAwaitRequest(prefix [6]byte, kind, label string, l *line, payl
 		}
 		sr, _ := res.Resp.Data.(companion.SentResponse)
 		a.post(func() {
-			a.checkSentFlood(prefix, sr)
+			a.checkSentFlood(c.Pub, sr)
 			if onSent != nil {
 				onSent()
 			}
@@ -339,7 +347,7 @@ func (a *App) doLogin(s *slot, password string, l *line) {
 			pw = "hello" // firmware default room guest password
 		}
 	}
-	a.sendAwaitRequest(c.prefix6(), replyLogin, "login", l,
+	a.sendAwaitRequest(c, replyLogin, "login", l,
 		companion.SendLoginCommand{PublicKey: c.Pub, Password: pw}.ToBytes(),
 		func() {
 			if pw == "" {
@@ -374,7 +382,7 @@ func (a *App) doStatus(s *slot, l *line) {
 		return
 	}
 	prefix := c.prefix6()
-	a.sendAwaitRequest(prefix, replyStatus, "status", l,
+	a.sendAwaitRequest(c, replyStatus, "status", l,
 		companion.SendStatusReqCommand{PublicKey: c.Pub}.ToBytes(),
 		func() { a.logDebug("mesh", "status sent %s", a.contactName(prefix)) })
 }
@@ -387,7 +395,7 @@ func (a *App) doTelemetry(s *slot, l *line) {
 		return
 	}
 	prefix := c.prefix6()
-	a.sendAwaitRequest(prefix, replyTelemetry, "telemetry", l,
+	a.sendAwaitRequest(c, replyTelemetry, "telemetry", l,
 		companion.SendTelemetryReqCommand{PublicKey: c.Pub}.ToBytes(),
 		func() { a.logDebug("mesh", "telemetry sent %s", a.contactName(prefix)) })
 }
@@ -441,14 +449,16 @@ func (a *App) doBinaryReq(s *slot, label string, reqData []byte, offset uint16, 
 		sr, _ := res.Resp.Data.(companion.SentResponse)
 		tag := sr.Tag
 		a.post(func() {
-			a.checkSentFlood(prefix, sr)
+			a.checkSentFlood(c.Pub, sr)
 			a.logDebug("mesh", "%s request sent to %s tag=%08x", label, a.contactName(prefix), tag)
 			if data, ok := a.takeEarlyReq(tag); ok {
 				a.markReplied(l)
-				a.requestResultLines(prefix, a.formatBinaryReply(label, data, offset))
+				a.requestContactResultLines(c, a.formatBinaryReply(label, data, offset))
 				return
 			}
-			a.trackPendingRequest(tag, pendingRequest{prefix: prefix, label: label, offset: offset, line: l})
+			a.trackPendingRequest(tag, pendingRequest{
+				prefix: prefix, contact: c, label: label, offset: offset, line: l,
+			})
 		})
 	}()
 }
@@ -515,10 +525,12 @@ func (a *App) doAnonReq(s *slot, label string, reqType byte, l *line) {
 			a.logDebug("mesh", "%s request sent to %s tag=%08x", label, a.contactName(prefix), tag)
 			if data, ok := a.takeEarlyReq(tag); ok {
 				a.markReplied(l)
-				a.requestResultLines(prefix, a.formatBinaryReply(label, data, 0))
+				a.requestContactResultLines(c, a.formatBinaryReply(label, data, 0))
 				return
 			}
-			a.trackPendingRequest(tag, pendingRequest{prefix: prefix, label: label, line: l})
+			a.trackPendingRequest(tag, pendingRequest{
+				prefix: prefix, contact: c, label: label, line: l,
+			})
 		})
 	}()
 }
@@ -647,9 +659,9 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 		// Path discovery; when the response arrives, PUSH_PATH_DISCOVERY_RESPONSE
 		// applies the received-via path to the contact.
 		if a.pathApply == nil {
-			a.pathApply = make(map[[6]byte]*line)
+			a.pathApply = make(map[[6]byte]pathApplyRequest)
 		}
-		a.pathApply[prefix] = l
+		a.pathApply[prefix] = pathApplyRequest{contact: c, line: l}
 		a.awaitReply(prefix, replyDiscovery, l)
 		go func() {
 			_, err := a.rfRequest(
@@ -657,7 +669,7 @@ func (a *App) doPath(s *slot, arg string, l *line) {
 				10*time.Second, companion.RespSent, companion.RespErr)
 			if err != nil {
 				a.post(func() {
-					if a.pathApply[prefix] == l {
+					if entry := a.pathApply[prefix]; entry.line == l {
 						delete(a.pathApply, prefix)
 					}
 					a.cancelPendingReply(prefix, replyDiscovery, l)
@@ -1150,7 +1162,12 @@ func (a *App) binaryResponse(c companion.PushBinaryResp) {
 		delete(a.earlyReqAt, c.Tag)
 		a.markReqConsumed(c.Tag, now)
 		a.markReplied(p.line)
-		a.requestResultLines(p.prefix, a.formatBinaryReply(p.label, c.ResponseData, p.offset))
+		lines := a.formatBinaryReply(p.label, c.ResponseData, p.offset)
+		if p.contact.Pub != ([32]byte{}) {
+			a.requestContactResultLines(p.contact, lines)
+		} else {
+			a.requestResultLines(p.prefix, lines)
+		}
 		return
 	}
 	if _, done := a.consumedReqs[c.Tag]; done {
@@ -1193,11 +1210,11 @@ func (a *App) binaryResponse(c companion.PushBinaryResp) {
 // thought the contact had a known path, the local path is cleared to FLOOD.
 // Runs on the UI goroutine. Legacy SENT replies without IsFlood are ignored;
 // forced-flood commands (path discovery) must not call this.
-func (a *App) checkSentFlood(prefix [6]byte, sr companion.SentResponse) {
+func (a *App) checkSentFlood(pub [32]byte, sr companion.SentResponse) {
 	if !sr.HasExtended || !sr.IsFlood {
 		return
 	}
-	c, ok := a.contactByPrefix(prefix)
+	c, ok := a.contactByPub(pub)
 	if !ok || !c.OutPathKnown {
 		return
 	}

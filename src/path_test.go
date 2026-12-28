@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/OwlShack/meshcore-go"
 	"github.com/OwlShack/meshcore-go/companion"
@@ -179,10 +180,9 @@ func TestStalePathClearedByFloodSent(t *testing.T) {
 	app := testApp()
 	app.contacts = []contact{{Name: "rep", Pub: pub(2), OutPathKnown: true,
 		OutPathLen: meshcore.MakePathLen(1, 2), OutPath: []byte{0xaa, 0xbb}}}
-	prefix := [6]byte{2, 2, 2, 2, 2, 2}
 
 	// Direct/flood mismatch: cleared.
-	app.checkSentFlood(prefix, companion.SentResponse{IsFlood: true, HasExtended: true})
+	app.checkSentFlood(pub(2), companion.SentResponse{IsFlood: true, HasExtended: true})
 	if c := app.contacts[0]; c.OutPathKnown || c.pathString() != "FLOOD" {
 		t.Fatalf("after flood SENT: %+v path=%q", c, c.pathString())
 	}
@@ -191,10 +191,23 @@ func TestStalePathClearedByFloodSent(t *testing.T) {
 	app.contacts[0].OutPathKnown = true
 	app.contacts[0].OutPathLen = meshcore.MakePathLen(1, 2)
 	app.contacts[0].OutPath = []byte{0xaa, 0xbb}
-	app.checkSentFlood(prefix, companion.SentResponse{IsFlood: false, HasExtended: true})
-	app.checkSentFlood(prefix, companion.SentResponse{IsFlood: true, HasExtended: false})
+	app.checkSentFlood(pub(2), companion.SentResponse{IsFlood: false, HasExtended: true})
+	app.checkSentFlood(pub(2), companion.SentResponse{IsFlood: true, HasExtended: false})
 	if c := app.contacts[0]; !c.OutPathKnown || c.pathString() != "AA,BB" {
 		t.Fatalf("mirror cleared unexpectedly: %+v path=%q", c, c.pathString())
+	}
+
+	// A flood result for B must not clear A when both share a 6-byte prefix.
+	pubA := pub(2)
+	pubB := pub(2)
+	pubB[31] = 3
+	app.contacts = []contact{
+		{Name: "a", Pub: pubA, OutPathKnown: true, OutPathLen: meshcore.MakePathLen(1, 2), OutPath: []byte{0xaa, 0xbb}},
+		{Name: "b", Pub: pubB, OutPathKnown: true, OutPathLen: meshcore.MakePathLen(1, 2), OutPath: []byte{0xcc, 0xdd}},
+	}
+	app.checkSentFlood(pubB, companion.SentResponse{IsFlood: true, HasExtended: true})
+	if !app.contacts[0].OutPathKnown || app.contacts[1].OutPathKnown {
+		t.Fatalf("flood result cleared wrong contact: %+v", app.contacts)
 	}
 }
 
@@ -237,6 +250,83 @@ func TestPathUpdatedPushUnknownContact(t *testing.T) {
 		if len(app.slots[i].lines) != 0 {
 			t.Fatalf("slot %d got lines for unknown contact: %q", i, app.slots[i].texts())
 		}
+	}
+}
+
+func TestPathDiscoveryAppliesFullContactIdentity(t *testing.T) {
+	host, dev := net.Pipe()
+	t.Cleanup(func() { host.Close(); dev.Close() })
+	link := NewLink(host)
+	go link.Run()
+	pubA := pub(1)
+	pubB := pub(1)
+	pubB[31] = 2
+	prefix := [6]byte{1, 1, 1, 1, 1, 1}
+	update := make(chan []byte, 1)
+	go func() {
+		parser := companion.NewFrameParser()
+		buf := make([]byte, 512)
+		for {
+			n, err := dev.Read(buf)
+			if err != nil {
+				return
+			}
+			for _, f := range parser.Feed(buf[:n]) {
+				if len(f.Data) == 0 {
+					continue
+				}
+				switch f.Data[0] {
+				case companion.CmdGetContactByKey:
+					dev.Write(mustFrame(companion.FrameTypeIncoming, companion.ContactResponse{
+						PublicKey: pubB, Type: advTypeRepeater, AdvertName: "b",
+						OutPathLen: outPathUnknown,
+					}.ToBytes()))
+				case companion.CmdAddUpdateContact:
+					update <- append([]byte(nil), f.Data...)
+					dev.Write(mustFrame(companion.FrameTypeIncoming, []byte{companion.RespOk}))
+				}
+			}
+		}
+	}()
+
+	a := contact{Name: "a", Pub: pubA, Type: advTypeRepeater}
+	b := contact{Name: "b", Pub: pubB, Type: advTypeRepeater}
+	app := testApp()
+	app.link = link
+	app.self = "me"
+	app.contacts = []contact{a, b}
+	app.slots[1].target = newContactTarget(prefix, "b", contactSourceKey(pubB).id)
+	l := app.addSlotMessage(1, "me", "!path", true)
+	app.pathApply = map[[6]byte]pathApplyRequest{prefix: {contact: b, line: l}}
+	app.handlePush(companion.Response{
+		Code: companion.PushPathDiscoveryResponse,
+		Data: companion.PushPathDiscoveryResp{
+			PubKeyPrefix: prefix,
+			OutPathLen:   meshcore.MakePathLen(1, 2),
+			OutPath:      []byte{0xaa, 0xbb},
+			InPathLen:    meshcore.MakePathLen(1, 1),
+			InPath:       []byte{0xee},
+		},
+	})
+	var upd []byte
+	select {
+	case upd = <-update:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no path update command")
+	}
+	runUpdates(t, app)
+	if upd[0] != companion.CmdAddUpdateContact || string(upd[1:33]) != string(pubB[:]) ||
+		upd[35] != meshcore.MakePathLen(1, 2) || string(upd[36:38]) != string([]byte{0xaa, 0xbb}) {
+		t.Fatalf("path update = %x, want contact b update", upd)
+	}
+	if app.contacts[0].pathString() != "FLOOD" || app.contacts[1].pathString() != "AA,BB" {
+		t.Fatalf("paths = %q/%q, want FLOOD/AA,BB", app.contacts[0].pathString(), app.contacts[1].pathString())
+	}
+	if got := strings.Join(app.sourceForContact(b).texts(), "|"); !strings.Contains(got, " b received via AA,BB") {
+		t.Fatalf("b transcript = %q", got)
+	}
+	if src := app.findSource(contactSourceKey(pubA)); src != nil && len(src.lines) != 0 {
+		t.Fatalf("a transcript got path discovery lines: %q", src.texts())
 	}
 }
 
