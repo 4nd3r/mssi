@@ -361,6 +361,17 @@ func TestFallbackTargetSlotKey(t *testing.T) {
 	}
 }
 
+func TestUnknownContactPromptShowsFlood(t *testing.T) {
+	app := testApp()
+	prefix := [6]byte{2, 2, 2, 2, 2, 2}
+	unknown := newContactTarget(prefix, "020202020202", unknownContactID(prefix))
+	unknownSlot := newSlot()
+	unknownSlot.target = unknown
+	if got := app.promptInfo(unknownSlot); got != "FLOOD" {
+		t.Fatalf("unknown contact prompt info = %q, want FLOOD", got)
+	}
+}
+
 func TestUnknownSourceHistoryPersists(t *testing.T) {
 	app, _ := stateApp(t)
 	prefix := [6]byte{0xde, 0xad, 0xbe, 0xef, 0x01, 0x02}

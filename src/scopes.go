@@ -45,6 +45,7 @@ func (a *App) promptInfo(s *slot) string {
 		if c, ok := a.contactForTarget(t); ok {
 			return c.pathString()
 		}
+		return "FLOOD"
 	}
 	return ""
 }
