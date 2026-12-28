@@ -134,11 +134,50 @@ func migratePath(oldPath, newPath string, merge func() error) error {
 	return os.Remove(oldPath)
 }
 
-func sameMessage(a, b *message) bool {
-	return a.Timestamp == b.Timestamp && a.Sender == b.Sender &&
-		a.Message == b.Message && a.Own == b.Own && a.Scope == b.Scope &&
-		a.Ack == b.Ack && a.Reply == b.Reply && a.Queue == b.Queue &&
-		a.Reps == b.Reps && a.Obs == b.Obs
+type messageIdentity struct {
+	Timestamp uint32
+	Sender    string
+	Message   string
+}
+
+// mergeMessageFields combines metadata from a duplicate copy into dst.
+func mergeMessageFields(dst, src *message) {
+	if src.Ack {
+		dst.Ack = true
+	}
+	if src.Reply {
+		dst.Reply = true
+	}
+	if src.Queue {
+		dst.Queue = true
+	}
+	if src.Own {
+		dst.Own = true
+	}
+	if dst.Scope == "" {
+		dst.Scope = src.Scope
+	}
+	if src.Reps > dst.Reps {
+		dst.Reps = src.Reps
+	}
+	if src.Obs > dst.Obs {
+		dst.Obs = src.Obs
+	}
+	for _, c := range src.Confirm {
+		found := false
+		for _, cur := range dst.Confirm {
+			if cur == c {
+				found = true
+				break
+			}
+		}
+		if !found {
+			dst.Confirm = append(dst.Confirm, c)
+		}
+	}
+	for _, ts := range src.Dup {
+		dst.addTimestamp(ts)
+	}
 }
 
 func (a *App) migrateMessagesFile(oldPath, newPath string) error {
@@ -155,11 +194,15 @@ func (a *App) migrateMessagesFile(oldPath, newPath string) error {
 		sort.SliceStable(merged, func(i, j int) bool {
 			return merged[i].Timestamp < merged[j].Timestamp
 		})
-		deduped := merged[:0]
+		deduped := make([]*message, 0, len(merged))
+		seen := make(map[messageIdentity]int, len(merged))
 		for _, m := range merged {
-			if len(deduped) > 0 && sameMessage(deduped[len(deduped)-1], m) {
+			key := messageIdentity{Timestamp: m.Timestamp, Sender: m.Sender, Message: m.Message}
+			if i, ok := seen[key]; ok {
+				mergeMessageFields(deduped[i], m)
 				continue
 			}
+			seen[key] = len(deduped)
 			deduped = append(deduped, m)
 		}
 		merged = deduped

@@ -372,6 +372,49 @@ func TestUnknownContactPromptShowsFlood(t *testing.T) {
 	}
 }
 
+func TestKnownContactMigrationMergesMetadataAndDedupes(t *testing.T) {
+	app, _ := stateApp(t)
+	c := contact{Name: "bob", Pub: pub(0x66), Type: advTypeChat}
+	newID := contactSourceKey(c.Pub).id
+	oldID := unknownContactSourceKey(c.prefix6()).id
+	newPath := app.dirs.stateFile(app.devKey, "messages", newID)
+	oldPath := app.dirs.stateFile(app.devKey, "messages", oldID)
+	if err := writeMessages(newPath, []*message{
+		{Timestamp: 1000, Sender: "bob", Message: "same", Own: true, Scope: "#x",
+			Confirm: []string{"obs"}, Obs: 1},
+		{Timestamp: 1000, Sender: "alice", Message: "other"},
+		{Timestamp: 2000, Sender: "bob", Message: "later"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeMessages(oldPath, []*message{
+		{Timestamp: 1000, Sender: "bob", Message: "same", Ack: true,
+			Confirm: []string{"reps"}, Dup: []uint32{900}, Reps: 2, Obs: 3},
+		{Timestamp: 1000, Sender: "alice", Message: "other"},
+		{Timestamp: 2000, Sender: "bob", Message: "later"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	next := testApp()
+	next.dirs = app.dirs
+	next.devKey = app.devKey
+	next.contacts = []contact{c}
+	src := next.sourceForContact(c)
+	if len(src.lines) != 3 {
+		t.Fatalf("merged lines = %d, want 3: %q", len(src.lines), src.texts())
+	}
+	m := src.lines[0].msg
+	if !m.Own || !m.Ack || m.Obs != 3 || m.Reps != 2 || m.Scope != "#x" ||
+		strings.Join(m.Confirm, ",") != "obs,reps" ||
+		len(m.Dup) != 1 || m.Dup[0] != 900 {
+		t.Fatalf("merged metadata = %+v", m)
+	}
+	if src.lines[1].msg.Message != "other" || src.lines[2].msg.Message != "later" {
+		t.Fatalf("merged order = %q", src.texts())
+	}
+}
+
 func TestUnknownSourceHistoryPersists(t *testing.T) {
 	app, _ := stateApp(t)
 	prefix := [6]byte{0xde, 0xad, 0xbe, 0xef, 0x01, 0x02}
