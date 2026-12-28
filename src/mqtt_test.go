@@ -149,6 +149,19 @@ func TestObserverCountsChannels(t *testing.T) {
 	}
 }
 
+// TestPruneObserversRunsBelowCap: the ten-minute idle sweep must not wait for
+// the 512-key cap.
+func TestPruneObserversRunsBelowCap(t *testing.T) {
+	app := testApp()
+	key := chanKey{ch: 0, ts: 1, sender: "bob", text: "hi"}
+	app.observers = map[chanKey]map[string]bool{key: {"a": true}}
+	app.observerAt = map[chanKey]uint32{key: uint32(time.Now().Unix()) - 601}
+	app.pruneObservers()
+	if _, ok := app.observers[key]; ok {
+		t.Fatal("idle observer set below the cap was not pruned")
+	}
+}
+
 // TestObserverTimestampRefreshed: a key receiving new observers is still active
 // and its local timestamp moves forward so idle pruning does not treat it as old.
 func TestObserverTimestampRefreshed(t *testing.T) {

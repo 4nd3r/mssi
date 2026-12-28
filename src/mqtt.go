@@ -272,6 +272,7 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 	if obs.observer == "" {
 		return
 	}
+	a.pruneObservers()
 	if a.observers == nil {
 		a.observers = make(map[chanKey]map[string]bool)
 	}
@@ -280,7 +281,6 @@ func (a *App) observeChannelMessage(obs mqttObservation) {
 	}
 	set := a.observers[obs.key]
 	if set == nil {
-		a.pruneObservers()
 		set = make(map[string]bool)
 		a.observers[obs.key] = set
 	}
@@ -376,9 +376,6 @@ const (
 // pruneObservers forgets observation sets idle longer than ten minutes and
 // caps the map by local arrival time, so a busy broker cannot leak memory.
 func (a *App) pruneObservers() {
-	if len(a.observers) < maxObserverKeys {
-		return
-	}
 	now := uint32(time.Now().Unix())
 	for k := range a.observers {
 		if at := a.observerAt[k]; at > 0 && now > at+600 {
