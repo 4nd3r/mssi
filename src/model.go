@@ -47,12 +47,20 @@ const (
 // contactFlagFavourite is the LSB of the contact flags byte.
 const contactFlagFavourite = 1
 
+// lineMark overrides a byte range's tone, used for trace result styling.
+type lineMark struct {
+	start, end int
+	tone       tone
+}
+
 // line is one drawn chat line. msg is nil for command output and local
 // notices; chat lines carry their provenance so they can be persisted.
 type line struct {
 	text  string
 	owner *source // conversation that persists this line
 	msg   *message
+	// marks are extra byte-range tone overrides applied after built-in marks.
+	marks []lineMark
 	// cmdEcho marks the control slot's echo of a typed command: its leading
 	// "> " or "# " is dimmed.
 	cmdEcho bool
@@ -244,6 +252,7 @@ type App struct {
 	observerAt     map[chanKey]uint32          // local unix time each observers key was added
 	pendingAck     map[uint32]*line            // our contact sends, so an ACK can be attached
 	earlyAck       map[uint32]bool             // ACKs seen before the echo line existed
+	pendingTraces  map[uint32]*pendingTrace    // trace requests by tag, with timeout timers
 }
 
 func NewApp(scr tcell.Screen, link *Link, d dirs, cfg *scopeConfig) *App {

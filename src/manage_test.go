@@ -71,6 +71,7 @@ func TestHelpCommand(t *testing.T) {
 		"r, rc, ru, rr, rm, rs     <query>           remove channels and contacts",
 		"",
 		"ff <query>   toggle contact favorite flag",
+		"t <path>     trace path (trailing comma adds return hops)",
 		"",
 		"a0   send 0hop advert",
 		"af   send flood advert",

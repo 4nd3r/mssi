@@ -749,6 +749,10 @@ func (a *App) handlePush(r companion.Response) {
 			a.replyReceived(c.PubKeyPrefix, replyTelemetry)
 			a.requestResultLines(c.PubKeyPrefix, telemetryLines(c.LPPData))
 		}
+	case companion.PushTraceData:
+		if c, ok := r.Data.(companion.PushTraceDataResponse); ok {
+			a.traceResponse(c)
+		}
 	case companion.PushBinaryResponse:
 		if c, ok := r.Data.(companion.PushBinaryResp); ok {
 			a.binaryResponse(c)

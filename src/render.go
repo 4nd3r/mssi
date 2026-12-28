@@ -494,34 +494,31 @@ func indentClusters(indent int) []cluster {
 // waiting for confirmation is dimmed as a whole until one of its confirm
 // fields has evidence.
 func lineClusters(l *line) []cluster {
-	type mark struct {
-		start, end int // byte range
-		tone       tone
-	}
-	var marks []mark
+	var marks []lineMark
 	// Data-slot lines start with "HH:MM:SS ", the timestamp is the first 8
 	// bytes and the name column starts at byte 9.
 	if len(l.text) > 8 && l.text[2] == ':' && l.text[5] == ':' {
-		marks = append(marks, mark{0, 8, toneDark})
+		marks = append(marks, lineMark{0, 8, toneDark})
 		if s := l.lineSender(); s != "" && len(l.text) >= 9+len(s) &&
 			l.text[8] == ' ' && l.text[9:9+len(s)] == s {
-			marks = append(marks, mark{9, 9 + len(s), toneLight})
+			marks = append(marks, lineMark{9, 9 + len(s), toneLight})
 		}
 	}
 	if l.cmdEcho {
-		marks = append(marks, mark{0, 2, toneDark})
+		marks = append(marks, lineMark{0, 2, toneDark})
 	}
 	if l.logLine && l.levelEnd > 0 && l.moduleEnd > l.levelEnd && len(l.text) >= l.moduleEnd {
 		marks = append(marks,
-			mark{0, l.levelEnd, toneLight},
-			mark{l.levelEnd + 1, l.moduleEnd, toneDark})
+			lineMark{0, l.levelEnd, toneLight},
+			lineMark{l.levelEnd + 1, l.moduleEnd, toneDark})
 	}
 	if l.listRow && l.typeEnd > l.typeStart && len(l.text) >= l.typeEnd {
 		// "<key> <type> <name>" with right-aligned tail: only the type letter
 		// is dim; key, name and meta stay normal (meta draws F and slot key
 		// bright).
-		marks = append(marks, mark{l.typeStart, l.typeEnd, toneDark})
+		marks = append(marks, lineMark{l.typeStart, l.typeEnd, toneDark})
 	}
+	marks = append(marks, l.marks...)
 	dimAll := l.unconfirmed()
 	var cs []cluster
 	gr := uniseg.NewGraphemes(l.text)

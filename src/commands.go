@@ -63,8 +63,8 @@ func (a *App) submit() {
 }
 
 func (a *App) command(text string) {
-	a.control("> " + text).cmdEcho = true // echo the line like a shell prompt
 	if text == "" {
+		a.control("> ").cmdEcho = true
 		return
 	}
 	name, arg := text, ""
@@ -72,6 +72,14 @@ func (a *App) command(text string) {
 		name = text[:i]
 		arg = strings.TrimSpace(text[i+1:])
 	}
+	if name == "t" {
+		if spec, err := parseTraceSpec(arg); err == nil {
+			a.control("> t " + spec.Resolved).cmdEcho = true
+			a.traceCommandSpec(spec)
+			return
+		}
+	}
+	a.control("> " + text).cmdEcho = true // echo the line like a shell prompt
 	switch name {
 	case "h":
 		a.printHelp()
@@ -99,6 +107,9 @@ func (a *App) command(text string) {
 		return
 	case "ff":
 		a.favoriteCommand(arg)
+		return
+	case "t":
+		a.traceCommand(arg)
 		return
 	}
 	kind, filter, ok := parseTypeCommand(name)
@@ -149,6 +160,7 @@ var helpLines = []string{
 	"r, rc, ru, rr, rm, rs     <query>           remove channels and contacts",
 	"",
 	"ff <query>   toggle contact favorite flag",
+	"t <path>     trace path (trailing comma adds return hops)",
 	"",
 	"a0   send 0hop advert",
 	"af   send flood advert",

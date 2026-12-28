@@ -97,6 +97,7 @@ firmware v14+) every line goes to the companion's own CLI and is echoed as
 | `r <query>` | remove a matching channel or contact |
 | `rc`, `ru`, `rr`, `rm`, `rs <query>` | remove within a type only |
 | `ff <query>` | toggle the favourite flag on a contact |
+| `t <path>` | trace a comma-separated path of 1, 2 or 4-byte hop prefixes |
 | `h` | show all control-slot commands |
 
 Type selectors attach to the command without a space. Queries always follow a
@@ -135,6 +136,27 @@ with the full PSK/pubkey so it can be restored. Successful creates log
 `INFO mesh sent 0hop|flood advert`. `ff` matches contacts only and also
 requires one match. `nc` and `nr`/`nu`/`nm`/`ns` reject names over 31 bytes and
 `nr`/`nu`/`nm`/`ns` require a full 64-hex-character public key.
+
+`t` traces through comma-separated public key prefixes of equal width: 1, 2 or
+4 bytes per hop. A trailing comma with at least two hops appends the reversed
+base path without its last hop, forming the return path so the last repeater
+is reached and the result returns through the first hops. For example
+`t 1234,abcd,4321,` resolves to `1234,abcd,4321,abcd,1234`; the control-slot
+echo shows the resolved path. A single hop, with or without the trailing
+comma, sends that one hop only (a trace `ping`).
+Trace results print as:
+
+```
+A1B2 → 13.25 1234 → 12.50 ABCD → 13.50 A1B2
+```
+
+Each hop's SNR precedes its hash, the first and last `A1B2` are the device's
+own public key prefix at the same width as the hops, SNRs are dim, and arrows
+(including their surrounding spaces) are bright. A missing result logs a
+timeout after the companion's suggested timeout plus 20%. Trace output is
+control-slot text and is not persisted. Contact paths still support 1-3 byte
+hops, but trace flags cannot encode 3-byte hops; this command accepts
+meshcore-cli's 1, 2 and 4-byte widths only.
 
 | row part | meaning |
 |---|---|
