@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"strings"
 	"sync"
@@ -36,6 +37,15 @@ func (a *App) mqttAddr() string {
 	return ""
 }
 
+// mqttEndpoint is the broker address with a default 1883 port, so a bare host
+// or an IPv6 literal can be given as-is; an explicit port is kept.
+func mqttEndpoint(addr string) string {
+	if _, _, err := net.SplitHostPort(addr); err != nil {
+		return net.JoinHostPort(addr, "1883")
+	}
+	return addr
+}
+
 // StartMQTT subscribes to the observer broker in the background and feeds
 // observer counts into the UI loop. It is best effort: a missing broker or a
 // dropped connection never affects the radio or the interface.
@@ -45,9 +55,7 @@ func (a *App) StartMQTT() {
 		return
 	}
 	a.logInfo("mqtt", "connecting to %s", addr)
-	if !strings.Contains(addr, ":") {
-		addr += ":1883"
-	}
+	addr = mqttEndpoint(addr)
 	a.mqttDone = make(chan struct{})
 	go a.mqttLoop(addr)
 }

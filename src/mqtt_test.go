@@ -34,6 +34,21 @@ func TestMQTTEnvOverride(t *testing.T) {
 	}
 }
 
+// TestMQTTEndpoint: a bare host or IPv6 literal gets the default 1883 port;
+// an explicit port is kept.
+func TestMQTTEndpoint(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"mqtt.example.com", "mqtt.example.com:1883"},
+		{"mqtt.example.com:8883", "mqtt.example.com:8883"},
+		{"::1", "[::1]:1883"},
+		{"[2001:db8::1]:1883", "[2001:db8::1]:1883"},
+	} {
+		if got := mqttEndpoint(tc.in); got != tc.want {
+			t.Errorf("mqttEndpoint(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
 func TestDecodeObservedPacket(t *testing.T) {
 	app, psk, entry, _ := channelApp(t)
 	pkt := scopedPacket(t, psk, entry.Hash, 1700, "bob", "hi", 1, nil)
