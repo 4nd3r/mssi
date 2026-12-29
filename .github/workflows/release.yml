@@ -39,7 +39,7 @@ jobs:
           fi
 
       - name: Test
-        run: make fmt vet test smoke
+        run: make fmt vet test race smoke
 
       - name: Build
         run: |
