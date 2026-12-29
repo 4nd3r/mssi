@@ -271,3 +271,83 @@ func TestInitClockNoSyncNeeded(t *testing.T) {
 		t.Fatalf("refused clock sync logged as synced/failed: %q", logged)
 	}
 }
+
+// TestInitRetriesTruncatedContacts: a contacts fetch whose START total exceeds
+// the delivered records is retried once; startup proceeds with the complete
+// retry rather than a truncated list.
+func TestInitRetriesTruncatedContacts(t *testing.T) {
+	host, dev := net.Pipe()
+	t.Cleanup(func() { host.Close(); dev.Close() })
+	contactsReqs := 0
+	go func() {
+		parser := companion.NewFrameParser()
+		buf := make([]byte, 1024)
+		for {
+			n, err := dev.Read(buf)
+			if err != nil {
+				return
+			}
+			for _, f := range parser.Feed(buf[:n]) {
+				if len(f.Data) == 0 {
+					continue
+				}
+				switch f.Data[0] {
+				case companion.CmdAppStart:
+					dev.Write(mustFrame(companion.FrameTypeIncoming,
+						companion.SelfInfoResponse{Name: "fakedev", PublicKey: pub(9), MaxTxPower: 22}.ToBytes()))
+				case companion.CmdDeviceQuery:
+					dev.Write(mustFrame(companion.FrameTypeIncoming,
+						companion.DeviceInfoResponse{FirmwareVersion: 13, MaxChannels: 2, Model: "M", FirmwareVersionStr: "fw"}.ToBytes()))
+				case companion.CmdRunCLICommand:
+					dev.Write(mustFrame(companion.FrameTypeIncoming,
+						append([]byte{companion.RespCLIReply}, ""...)))
+				case companion.CmdGetContacts:
+					contactsReqs++
+					if contactsReqs == 1 {
+						// Truncated: announces three, delivers one.
+						dev.Write(mustFrame(companion.FrameTypeIncoming,
+							companion.ContactsStartResponse{Count: 3, HasCount: true}.ToBytes()))
+						dev.Write(mustFrame(companion.FrameTypeIncoming,
+							companion.ContactResponse{PublicKey: pub(2), Type: advTypeChat, AdvertName: "bob",
+								OutPathLen: outPathUnknown}.ToBytes()))
+						dev.Write(mustFrame(companion.FrameTypeIncoming,
+							companion.EndOfContactsResponse{}.ToBytes()))
+						continue
+					}
+					dev.Write(mustFrame(companion.FrameTypeIncoming,
+						companion.ContactsStartResponse{Count: 1, HasCount: true}.ToBytes()))
+					dev.Write(mustFrame(companion.FrameTypeIncoming,
+						companion.ContactResponse{PublicKey: pub(2), Type: advTypeChat, AdvertName: "bob",
+							OutPathLen: outPathUnknown}.ToBytes()))
+					dev.Write(mustFrame(companion.FrameTypeIncoming,
+						companion.EndOfContactsResponse{}.ToBytes()))
+				case companion.CmdGetChannel:
+					dev.Write(mustFrame(companion.FrameTypeIncoming,
+						companion.ChannelInfoResponse{ChannelIdx: f.Data[1]}.ToBytes()))
+				case companion.CmdGetDefaultFloodScope:
+					key := meshcore.DeriveRegionKey("#ee")
+					dev.Write(mustFrame(companion.FrameTypeIncoming,
+						companion.DefaultFloodScopeResponse{Name: "#ee", Key: key[:]}.ToBytes()))
+				case companion.CmdSyncNextMessage:
+					dev.Write(mustFrame(companion.FrameTypeIncoming,
+						companion.NoMoreMessagesResponse{}.ToBytes()))
+				default:
+					dev.Write(mustFrame(companion.FrameTypeIncoming, companion.OkResponse{}.ToBytes()))
+				}
+			}
+		}
+	}()
+
+	link := NewLink(host)
+	go link.Run()
+	app := NewApp(nil, link, dirs{}, newScopeConfig())
+	if err := app.Init(); err != nil {
+		t.Fatalf("Init failed after truncated contacts retry: %v", err)
+	}
+	if len(app.contacts) != 1 || app.contacts[0].Name != "bob" {
+		t.Fatalf("contacts = %+v, want just bob", app.contacts)
+	}
+	if contactsReqs != 2 {
+		t.Fatalf("GetContacts requests = %d, want 2", contactsReqs)
+	}
+}

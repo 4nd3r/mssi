@@ -241,10 +241,30 @@ func (a *App) Init() error {
 	a.logInfo("mesh", "companion %s %s", a.self, strings.ToUpper(a.devKey))
 
 	contactsRead := a.beginRead("mesh", "contacts")
-	contacts, err := a.fetchContacts()
-	if err != nil {
-		a.finishRead(contactsRead, levelError, "mesh", "contacts: %v", err)
-		return err
+	var contacts []contact
+	for try := 0; ; try++ {
+		contacts, err = a.fetchContacts()
+		if err == nil {
+			break
+		}
+		if try > 0 {
+			// The retry did not help; fail loudly instead of running with a
+			// truncated contact list.
+			a.finishRead(contactsRead, levelError, "mesh", "contacts: %v", err)
+			return err
+		}
+		if a.link != nil {
+			select {
+			case <-a.link.Done:
+				a.finishRead(contactsRead, levelError, "mesh", "contacts: %v", err)
+				return err
+			default:
+			}
+		}
+		// One retry covers a fetch that raced a device table change; a hard
+		// link failure is handled above.
+		a.logDebug("mesh", "contacts: %v; retrying", err)
+		time.Sleep(time.Second)
 	}
 	a.contacts = contacts
 	a.finishRead(contactsRead, levelInfo, "mesh", "%s",
@@ -351,14 +371,27 @@ func (a *App) fetchContacts() ([]contact, error) {
 	if err != nil {
 		return nil, err
 	}
+	var total uint32
+	hasTotal := false
 	var out []contact
 	for _, r := range res {
-		if r.Resp.Code != companion.RespContact {
-			continue
+		switch r.Resp.Code {
+		case companion.RespContactsStart:
+			if s, ok := r.Resp.Data.(companion.ContactsStartResponse); ok && s.HasCount {
+				total, hasTotal = s.Count, true
+			}
+		case companion.RespContact:
+			if c, ok := r.Resp.Data.(companion.ContactResponse); ok {
+				out = append(out, contactFromResponse(c))
+			}
 		}
-		if c, ok := r.Resp.Data.(companion.ContactResponse); ok {
-			out = append(out, contactFromResponse(c))
-		}
+	}
+	// The START frame announces the full count. Require at least that many
+	// records, counted before dedupe because journaling firmware repeats the
+	// active version of a contact, so a fetch racing a device table change
+	// cannot be applied as a truncated list.
+	if hasTotal && len(out) < int(total) {
+		return nil, fmt.Errorf("incomplete contact list: received %d of %d", len(out), total)
 	}
 	return dedupeContacts(out), nil
 }
