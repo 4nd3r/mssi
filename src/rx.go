@@ -118,6 +118,7 @@ func (a *App) markAck(l *line, code uint32) {
 	}
 	if a.earlyAck[code] {
 		delete(a.earlyAck, code)
+		delete(a.earlyAckAt, code)
 		a.markLineAcked(l)
 	}
 	if l.msg.Ack {
@@ -162,15 +163,29 @@ func (a *App) ackSeen(code uint32) {
 	a.setEarlyAck(code)
 }
 
+// maxEarlyAcks caps remembered ACKs that beat their echo line, evicting the
+// oldest first.
+const maxEarlyAcks = 256
+
 // setEarlyAck remembers an ACK for a line that does not exist yet.
 func (a *App) setEarlyAck(code uint32) {
 	if a.earlyAck == nil {
 		a.earlyAck = make(map[uint32]bool)
+		a.earlyAckAt = make(map[uint32]uint32)
 	}
-	if len(a.earlyAck) > 256 {
-		a.earlyAck = make(map[uint32]bool)
+	if _, exists := a.earlyAck[code]; !exists && len(a.earlyAck) >= maxEarlyAcks {
+		var oldest uint32
+		oldestAt := ^uint32(0)
+		for k := range a.earlyAck {
+			if at := a.earlyAckAt[k]; at < oldestAt {
+				oldest, oldestAt = k, at
+			}
+		}
+		delete(a.earlyAck, oldest)
+		delete(a.earlyAckAt, oldest)
 	}
 	a.earlyAck[code] = true
+	a.earlyAckAt[code] = uint32(time.Now().Unix())
 }
 
 // rxLog processes one PUSH_CODE_LOG_RX_DATA frame: every packet this radio

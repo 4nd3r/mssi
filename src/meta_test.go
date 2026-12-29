@@ -270,6 +270,27 @@ func TestMarkAckEvictsOldest(t *testing.T) {
 	}
 }
 
+// TestSetEarlyAckEvictsOldest: at the earlyAck cap the oldest remembered ACK
+// is dropped instead of wiping the whole map, so a recent ACK is never lost
+// just because many arrived out of order.
+func TestSetEarlyAckEvictsOldest(t *testing.T) {
+	app := testApp()
+	for i := uint32(1); i <= 256; i++ {
+		app.setEarlyAck(i)
+		app.earlyAckAt[i] = 1000 + i // fixed ages: code 1 is the oldest
+	}
+	app.setEarlyAck(257)
+	if app.earlyAck[1] {
+		t.Fatal("oldest early ACK was not evicted")
+	}
+	if !app.earlyAck[257] || !app.earlyAck[256] {
+		t.Fatal("newest early ACKs missing after eviction")
+	}
+	if len(app.earlyAck) != 256 || len(app.earlyAckAt) != 256 {
+		t.Fatalf("earlyAck sizes = %d/%d, want 256/256", len(app.earlyAck), len(app.earlyAckAt))
+	}
+}
+
 // ctrl+s rotates the current channel through config scopes, unscoped and the
 // device default; "!" marks an override that differs from the channel default.
 // A device without a default flood scope: everything is unscoped, nothing is

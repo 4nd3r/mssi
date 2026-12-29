@@ -252,6 +252,7 @@ type App struct {
 	pendingAck     map[uint32]*line            // our contact sends, so an ACK can be attached
 	pendingAckAt   map[uint32]uint32           // local unix time each pendingAck code was added
 	earlyAck       map[uint32]bool             // ACKs seen before the echo line existed
+	earlyAckAt     map[uint32]uint32           // local unix time each earlyAck code was seen
 	pendingTraces  map[uint32]*pendingTrace    // trace requests by tag, with timeout timers
 }
 
