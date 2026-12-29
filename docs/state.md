@@ -7,7 +7,10 @@ contact public key, or the device key for the control slot. The hash hides the
 names and keys from a directory listing. Files are `0600` and replaced
 atomically. An unreadable or malformed state file (including an older message
 file with a numeric `dup` count) is logged as `WARN`, renamed to
-`<file>.YYMMDDHHMM`, and a fresh file is started. State schema changes are not
+`<file>.backup`, and a fresh file is started. A later corruption overwrites the
+same backup, so there is at most one backup per file. On startup mssi warns
+about every backup file in the state directory, so a corrupt file is checked
+and removed rather than silently kept. State schema changes are not
 migrated. Message JSON:
 
 ```json

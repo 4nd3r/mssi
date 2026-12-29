@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
-	"time"
+	"strings"
 )
 
 // migrateSourceState renames the state files of an adopted in-memory source
@@ -284,16 +284,39 @@ func (a *App) recordHistory(s *slot, text string) {
 	}
 }
 
+// backupSuffix marks a corrupt state file that was renamed aside. There is
+// only ever one backup per file: a later corruption overwrites it.
+const backupSuffix = ".backup"
+
 // quarantineStateFile renames a corrupt/unreadable state file aside, logs a
 // warning, and returns true when a fresh file can be started.
 func (a *App) quarantineStateFile(path string, err error) bool {
-	backup := path + "." + time.Now().Format("0601021504")
+	backup := path + backupSuffix
 	if rerr := os.Rename(path, backup); rerr != nil {
 		a.noteStateErr(fmt.Errorf("corrupted state file %s: %v; rename failed: %w", path, err, rerr))
 		return false
 	}
 	a.logWarn("state", "corrupted state file %s: %v; renamed to %s", path, err, backup)
 	return true
+}
+
+// warnStateBackups notes every leftover backup file in the state directory in
+// the control slot, so a corrupt history file is checked instead of silently
+// kept aside. Called once at startup.
+func (a *App) warnStateBackups() {
+	if a.dirs.state == "" {
+		return
+	}
+	entries, err := os.ReadDir(a.dirs.state)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if e.Type().IsRegular() && strings.HasSuffix(name, backupSuffix) {
+			a.logWarn("state", "check backup state file %s (rename or remove it)", name)
+		}
+	}
 }
 
 // noteStateErr reports a persistence failure in the control slot, once per

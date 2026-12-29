@@ -366,14 +366,8 @@ func TestMalformedMessagesFile(t *testing.T) {
 	if backup == "" {
 		t.Fatal("corrupt state file was not renamed")
 	}
-	suffix := strings.TrimPrefix(filepath.Base(backup), base+".")
-	if len(suffix) != 10 {
-		t.Fatalf("backup suffix = %q, want YYMMDDHHMM", suffix)
-	}
-	for _, r := range suffix {
-		if r < '0' || r > '9' {
-			t.Fatalf("backup suffix = %q, want digits", suffix)
-		}
+	if filepath.Base(backup) != base+backupSuffix {
+		t.Fatalf("backup name = %q, want %q", filepath.Base(backup), base+backupSuffix)
 	}
 	if data, err := os.ReadFile(backup); err != nil || string(data) != "{not json" {
 		t.Fatalf("backup content = %q, %v", data, err)
@@ -383,11 +377,36 @@ func TestMalformedMessagesFile(t *testing.T) {
 		t.Fatalf("control slot = %q, want corruption warning naming backup", ctl)
 	}
 
+	// A second corruption overwrites the same backup: still exactly one.
+	writeFile(t, path, "{broken again")
+	app.loadSourceMessages(app.slots[1].source)
+	if data, err := os.ReadFile(backup); err != nil || string(data) != "{broken again" {
+		t.Fatalf("backup was not overwritten: %q, %v", data, err)
+	}
+
 	// A fresh state file can now be written.
 	app.addMsg(1, &message{Timestamp: 100, Sender: "bob", Message: "fresh"})
 	msgs := mustReadMessages(t, path)
 	if len(msgs) != 1 || msgs[0].Message != "fresh" {
 		t.Fatalf("new state file = %+v, want fresh message", msgs)
+	}
+}
+
+// TestWarnStateBackups: startup warns about every leftover .backup file in the
+// state directory, and only about those.
+func TestWarnStateBackups(t *testing.T) {
+	app, _ := stateApp(t)
+	dir := app.dirs.state
+	writeFile(t, filepath.Join(dir, "abc"+backupSuffix), "old")
+	writeFile(t, filepath.Join(dir, "def"), "live")
+
+	app.warnStateBackups()
+	ctl := strings.Join(app.slots[0].texts(), "|")
+	if !strings.Contains(ctl, "abc"+backupSuffix) {
+		t.Fatalf("control slot = %q, want backup warning", ctl)
+	}
+	if strings.Contains(ctl, "def") {
+		t.Fatalf("control slot = %q, mentions a live state file", ctl)
 	}
 }
 

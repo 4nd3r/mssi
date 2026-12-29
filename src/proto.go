@@ -306,6 +306,9 @@ func (a *App) Init() error {
 		return err
 	}
 
+	// Remind about corrupt state files kept from earlier runs.
+	a.warnStateBackups()
+
 	return nil
 }
 
