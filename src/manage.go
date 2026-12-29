@@ -30,14 +30,6 @@ func splitFirstField(s string) (first, rest string, ok bool) {
 // startManage runs one companion management operation in submission order.
 func (a *App) startManage(fn func()) { a.queueRF(fn) }
 
-// markContactsReloaded requests another contact reload when a management
-// update lands while one is already in flight.
-func (a *App) markContactsReloaded() {
-	if a.contactsReloading {
-		a.contactsReloadAgain = true
-	}
-}
-
 func (a *App) advertCommand(flood bool) {
 	what := "0hop"
 	if flood {
@@ -225,7 +217,6 @@ func (a *App) newContactCommand(typ byte, arg string) {
 			if !found {
 				a.contacts = append(a.contacts, added)
 			}
-			a.markContactsReloaded()
 			a.logInfo("mesh", "new %s %s %s", contactTypeName(typ), keyHex, name)
 			a.dirty = true
 		})
@@ -342,7 +333,6 @@ func (a *App) removeEntry(e listEntry) {
 				}
 			}
 			a.contacts = kept
-			a.markContactsReloaded()
 			a.dirty = true
 		})
 	})
@@ -390,7 +380,6 @@ func (a *App) favoriteCommand(arg string) {
 					break
 				}
 			}
-			a.markContactsReloaded()
 			action := "unset"
 			if newFlags&contactFlagFavourite != 0 {
 				action = "set"

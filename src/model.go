@@ -224,10 +224,6 @@ type App struct {
 	// draining is true while a message-drain goroutine is running (UI-owned).
 	draining   bool
 	drainAgain bool // a MSG_WAITING push arrived while draining
-	// contactsReloading is true while a contact-list reload goroutine is
-	// running (UI-owned); contactsReloadAgain coalesces pushes during it.
-	contactsReloading   bool
-	contactsReloadAgain bool
 
 	lastStateErr string // last persistence error shown, to avoid repeating it
 

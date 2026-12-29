@@ -385,51 +385,61 @@ func dedupeContacts(in []contact) []contact {
 	return out
 }
 
-// startContactsReload triggers a coalesced background reload of the complete
-// contact list. Only the UI goroutine calls this.
-func (a *App) startContactsReload() {
-	if a.contactsReloading {
-		a.contactsReloadAgain = true
-		return
-	}
-	a.beginContactsReload()
-}
-
-// beginContactsReload starts one reload pass on the UI goroutine.
-func (a *App) beginContactsReload() {
-	a.contactsReloading = true
-	a.logInfo("mesh", "reloading contacts...")
-	go a.reloadContactsAsync()
-}
-
-// reloadContactsAsync fetches the full contact list and applies it on the UI
-// goroutine. Another contact push arriving meanwhile schedules one more pass.
-func (a *App) reloadContactsAsync() {
-	contacts, err := a.fetchContacts()
-	a.post(func() {
-		if err != nil {
-			a.logWarn("mesh", "contacts reload failed: %v", err)
-		} else {
-			a.replaceContacts(contacts)
-		}
-		if a.contactsReloadAgain {
-			a.contactsReloadAgain = false
-			a.beginContactsReload()
-			return
-		}
-		a.contactsReloading = false
+// contactFromPushAdvert converts a PUSH_CODE_NEW_ADVERT record, which carries
+// the same fields as a CONTACT response record.
+func contactFromPushAdvert(c companion.PushNewAdvertResponse) contact {
+	return contactFromResponse(companion.ContactResponse{
+		PublicKey: c.PublicKey, Type: c.Type, Flags: c.Flags,
+		OutPathLen: c.OutPathLen, OutPath: c.OutPath,
+		AdvertName: c.AdvertName, LastAdvert: c.LastAdvert,
+		AdvertLatitude: c.AdvertLatitude, AdvertLongitude: c.AdvertLongitude,
+		LastModified: c.LastModified,
 	})
 }
 
-// replaceContacts swaps in a freshly fetched contact list. Existing slots and
-// sources keep their bound names and history, including sources created before
-// a contact was known under fallback naming; renamed or overwritten contacts
-// are deliberately not reconciled here. This is an accepted edge case: a slot
-// whose contact was deleted or overwritten may keep its old prefix and name.
-func (a *App) replaceContacts(contacts []contact) {
-	a.contacts = contacts
+// upsertContact adds a contact or replaces the entry with the same public key,
+// leaving every other contact untouched.
+func (a *App) upsertContact(c contact) {
+	for i := range a.contacts {
+		if a.contacts[i].Pub == c.Pub {
+			a.contacts[i] = c
+			a.dirty = true
+			return
+		}
+	}
+	a.contacts = append(a.contacts, c)
 	a.dirty = true
-	a.logInfo("mesh", "%s", countText(len(contacts), "contact", "contacts"))
+}
+
+// deleteContact removes the contact with the given public key, if present.
+func (a *App) deleteContact(pub [32]byte) {
+	for i := range a.contacts {
+		if a.contacts[i].Pub == pub {
+			a.contacts = append(a.contacts[:i], a.contacts[i+1:]...)
+			a.dirty = true
+			return
+		}
+	}
+}
+
+// fetchUnknownContact fetches one unknown contact by full public key after a
+// pubkey-only advert push. Runs off the UI loop; an error (e.g. the contact
+// was removed meanwhile) leaves the list unchanged.
+func (a *App) fetchUnknownContact(pub [32]byte) {
+	go func() {
+		res, err := a.link.Request(
+			companion.GetContactByKeyCommand{PublicKey: pub}.ToBytes(),
+			10*time.Second, companion.RespContact, companion.RespErr)
+		if err != nil {
+			return
+		}
+		c, ok := res.Resp.Data.(companion.ContactResponse)
+		if !ok {
+			return
+		}
+		fresh := contactFromResponse(c)
+		a.post(func() { a.upsertContact(fresh) })
+	}()
 }
 
 // contactByPub returns the contact with the full public key pub.
@@ -828,21 +838,23 @@ func (a *App) handlePush(r companion.Response) {
 		}
 	case companion.PushPathUpdated:
 		a.refreshContactPath(r)
-	// Contact pushes reload the whole list rather than merging individual
-	// entries; existing slot/source bindings are intentionally left untouched.
+	// Contact pushes modify one contact each; no firmware push means a
+	// full-list reload, so repeated pushes (mesh-rs removal sends two)
+	// degrade to harmless no-ops instead of extra fetches.
 	case companion.PushNewAdvert:
-		if _, ok := r.Data.(companion.PushNewAdvertResponse); ok {
-			a.startContactsReload()
+		// The new record arrives whole, so apply it directly.
+		if c, ok := r.Data.(companion.PushNewAdvertResponse); ok {
+			a.upsertContact(contactFromPushAdvert(c))
 		}
 	case companion.PushAdvert:
-		// Current firmware announces newly auto-added contacts with this
-		// pubkey-only push; known-contact adverts need no list reload.
+		// Pubkey-only push: known-contact adverts change nothing; an unknown
+		// key is a newly auto-added contact, fetched by full key.
 		if c, ok := r.Data.(companion.PushAdvertResponse); ok && !a.hasContactPub(c.PublicKey) {
-			a.startContactsReload()
+			a.fetchUnknownContact(c.PublicKey)
 		}
 	case companion.PushContactDeleted:
-		if _, ok := r.Data.(companion.PushContactDeletedResponse); ok {
-			a.startContactsReload()
+		if c, ok := r.Data.(companion.PushContactDeletedResponse); ok {
+			a.deleteContact(c.PublicKey)
 		}
 	case companion.RespChannelMsgRecv, companion.RespChannelMsgRecvV3,
 		companion.RespContactMsgRecv, companion.RespContactMsgRecvV3:
