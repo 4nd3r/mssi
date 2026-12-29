@@ -162,8 +162,10 @@ func TestControlCommandModeSendsEverything(t *testing.T) {
 			t.Fatalf("control lines = %q, want %q", got, want)
 		}
 	}
-	// Back in ">" mode, the same line is a local command again.
+	// Back in ">" mode, the same line is a local command again; the same-second
+	// repeat guard has expired (time stepped in place, like the other tests).
 	app.handleKey(key(tcell.KeyCtrlE, 0, tcell.ModCtrl))
+	app.slots[0].lastSendSec, app.slots[0].lastSendText = 0, ""
 	app.input = []rune("l")
 	app.submit()
 	if got := app.slots[0].texts(); got[len(got)-1] != "> l" {

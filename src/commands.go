@@ -14,13 +14,9 @@ import (
 func (a *App) submit() {
 	text := string(a.input)
 	s := a.slots[a.cur]
-	var sendSec uint32
-	dataSend := a.cur != 0 && s.target != nil && text != ""
-	if dataSend {
-		sendSec = uint32(time.Now().Unix())
-		if s.lastSendSec == sendSec && s.lastSendText == text {
-			return // ignore a same-second repeat without feedback
-		}
+	sendSec := uint32(time.Now().Unix())
+	if text != "" && s.lastSendSec == sendSec && s.lastSendText == text {
+		return // a same-second repeat is a no-op; the input stays in the prompt
 	}
 	limit := a.inputLimit()
 	a.input = nil
@@ -38,9 +34,7 @@ func (a *App) submit() {
 		a.logWarn("ui", "message too long: %d/%d bytes", len(text), limit)
 		return
 	}
-	if dataSend {
-		s.lastSendSec, s.lastSendText = sendSec, text
-	}
+	s.lastSendSec, s.lastSendText = sendSec, text
 	a.recordHistory(s, text)
 	if a.cur != 0 && a.slots[a.cur].target != nil && s.mode == modeRequest {
 		// Request mode on a data slot: protocol requests (login, status, ...).

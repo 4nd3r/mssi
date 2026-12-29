@@ -313,3 +313,31 @@ func TestSubmitBlocksSameSecondRepeat(t *testing.T) {
 		t.Fatalf("different text was blocked: input=%q lines=%q", string(app.input), app.slots[1].texts())
 	}
 }
+
+// TestSubmitBlocksSameSecondControlRepeat: the same-second guard applies to the
+// control slot too, in every mode, and a different line still goes through.
+func TestSubmitBlocksSameSecondControlRepeat(t *testing.T) {
+	app := testApp()
+	app.cur = 0
+	now := uint32(time.Now().Unix())
+	app.slots[0].lastSendSec = now
+	app.slots[0].lastSendText = "l"
+	app.input = []rune("l")
+	app.curPos = 1
+	app.submit()
+	if string(app.input) != "l" || len(app.slots[0].lines) != 0 {
+		t.Fatalf("same-second control repeat was not ignored: input=%q lines=%q",
+			string(app.input), app.slots[0].texts())
+	}
+
+	// A different control line in the same second is still submitted.
+	app.input = []rune("h")
+	app.curPos = 1
+	app.submit()
+	if string(app.input) != "" {
+		t.Fatalf("different control line did not consume the input: %q", string(app.input))
+	}
+	if n := len(app.slots[0].lines); n == 0 || app.slots[0].lines[0].text != "> h" {
+		t.Fatalf("control submission = %q lines, want echo \"> h\" first", app.slots[0].texts())
+	}
+}
