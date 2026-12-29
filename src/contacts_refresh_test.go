@@ -177,3 +177,34 @@ func TestContactPushesAreTargeted(t *testing.T) {
 		}
 	}
 }
+
+// TestContactsFullWarns: the push follows a dropped newcomer's advert. The
+// contact stays in mssi's local list, the warning names it, the tracked advert
+// is consumed, and a second push without a fresh advert warns generically.
+func TestContactsFullWarns(t *testing.T) {
+	fake := newContactFetchFake(t)
+	app := testApp()
+	app.link = fake.link
+
+	app.handlePush(companion.Response{
+		Code: companion.PushNewAdvert,
+		Data: companion.PushNewAdvertResponse{PublicKey: pub(2), Type: advTypeChat, AdvertName: "bob", OutPathLen: outPathUnknown},
+	})
+	app.handlePush(companion.Response{Code: companion.PushContactsFull, Data: companion.PushContactsFullResponse{}})
+	texts := strings.Join(app.slots[0].texts(), "\n")
+	if !strings.Contains(texts, "WARN mesh device contact list full: bob was not stored by the device") {
+		t.Fatalf("control slot = %q, want a named full warning", texts)
+	}
+	if got := contactNames(app.contacts); got != "bob" {
+		t.Fatalf("contacts = %q, want the newcomer kept locally", got)
+	}
+
+	app.handlePush(companion.Response{Code: companion.PushContactsFull, Data: companion.PushContactsFullResponse{}})
+	texts = strings.Join(app.slots[0].texts(), "\n")
+	if !strings.Contains(texts, "WARN mesh device contact list full: a new contact was not stored by the device") {
+		t.Fatalf("control slot = %q, want a generic full warning", texts)
+	}
+	if n := fake.requestCount(); n != 0 {
+		t.Fatalf("ContactsFull caused %d device requests, want 0", n)
+	}
+}

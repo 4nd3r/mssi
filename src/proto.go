@@ -844,7 +844,10 @@ func (a *App) handlePush(r companion.Response) {
 	case companion.PushNewAdvert:
 		// The new record arrives whole, so apply it directly.
 		if c, ok := r.Data.(companion.PushNewAdvertResponse); ok {
-			a.upsertContact(contactFromPushAdvert(c))
+			nc := contactFromPushAdvert(c)
+			a.upsertContact(nc)
+			a.lastAdvert = nc
+			a.lastAdvertSet = true
 		}
 	case companion.PushAdvert:
 		// Pubkey-only push: known-contact adverts change nothing; an unknown
@@ -855,6 +858,18 @@ func (a *App) handlePush(r companion.Response) {
 	case companion.PushContactDeleted:
 		if c, ok := r.Data.(companion.PushContactDeletedResponse); ok {
 			a.deleteContact(c.PublicKey)
+		}
+	case companion.PushContactsFull:
+		// The device could not store the newcomer advertised just before: the
+		// table is full and overwrite-oldest is off (or every entry is a
+		// favourite). The contact stays in mssi's local list, so warn whose
+		// device-side copy was not stored.
+		if a.lastAdvertSet {
+			a.logWarn("mesh", "device contact list full: %s was not stored by the device",
+				a.lastAdvert.displayName())
+			a.lastAdvertSet = false
+		} else {
+			a.logWarn("mesh", "device contact list full: a new contact was not stored by the device")
 		}
 	case companion.RespChannelMsgRecv, companion.RespChannelMsgRecvV3,
 		companion.RespContactMsgRecv, companion.RespContactMsgRecvV3:

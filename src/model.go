@@ -199,7 +199,7 @@ type App struct {
 
 	mqtt atomic.Int32 // MQTT broker state: mqttConnecting/Up
 
-	contacts    []contact // replaced wholesale by contact reloads (UI-owned)
+	contacts    []contact // the known contact list (UI-owned)
 	channels    []chanInfo
 	channelsMu  sync.RWMutex // guards channels against background MQTT decoding reads
 	maxChannels int          // companion channel slot count from device info; 0 = unknown
@@ -208,6 +208,11 @@ type App struct {
 	manualContacts     map[[32]byte]bool // contact public keys with "manual"
 	pendingContactAdds map[[32]byte]bool // queued contact adds reserved before completion
 	self               string
+
+	// lastAdvert is the newest full-record advert push; a following
+	// PUSH_CODE_CONTACTS_FULL names the newcomer the device could not store.
+	lastAdvertSet bool
+	lastAdvert    contact
 
 	quit    bool
 	dirty   bool
