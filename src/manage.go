@@ -217,7 +217,7 @@ func (a *App) newContactCommand(typ byte, arg string) {
 			if !found {
 				a.contacts = append(a.contacts, added)
 			}
-			a.logInfo("mesh", "new %s %s %s", contactTypeName(typ), keyHex, name)
+			a.logContactAdded(added)
 			a.dirty = true
 		})
 	})
@@ -312,7 +312,7 @@ func (a *App) removeEntry(e listEntry) {
 	c := e.contact
 	keyHex := hexUpper(c.Pub[:])
 	kind := contactTypeName(c.Type)
-	a.logInfo("mesh", "removed %s %s %s", kind, keyHex, c.Name)
+	a.logContactRemoved(c)
 	a.startManage(func() {
 		a.contactMu.Lock()
 		defer a.contactMu.Unlock()
