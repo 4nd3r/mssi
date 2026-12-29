@@ -146,7 +146,7 @@ connectLoop:
 
 	app.StartMQTT()
 
-	err = app.Run()
+	app.Run()
 	scr.Fini()
 	app.Stop()
 	link.Close()
@@ -162,8 +162,5 @@ connectLoop:
 	}
 	if app.sigterm {
 		logStderr(levelInfo, "mssi", "stopped by sigterm")
-	}
-	if err != nil {
-		fatal("ui", err)
 	}
 }
