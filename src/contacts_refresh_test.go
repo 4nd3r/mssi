@@ -225,3 +225,45 @@ func TestContactsFullWarns(t *testing.T) {
 		t.Fatalf("ContactsFull caused %d device requests, want 0", n)
 	}
 }
+
+// TestUserRemovalPushLogsOnce: on mesh-rs a user-issued removal is confirmed
+// by a deletion push, so the push must apply the removal without logging a
+// second "removed" line; a spontaneous eviction still logs.
+func TestUserRemovalPushLogsOnce(t *testing.T) {
+	app := testApp()
+	alice := contactFromResponse(companion.ContactResponse{
+		PublicKey: pub(1), Type: advTypeChat, AdvertName: "alice", OutPathLen: outPathUnknown,
+	})
+	app.contacts = []contact{alice}
+	app.pendingContactDeletes = map[[32]byte]bool{pub(1): true}
+
+	// The push confirming the user-issued ru: removal applies, no second log.
+	app.handlePush(companion.Response{Code: companion.PushContactDeleted, Data: companion.PushContactDeletedResponse{PublicKey: pub(1)}})
+	if len(app.contacts) != 0 {
+		t.Fatalf("contacts = %q, want the pending removal applied", contactNames(app.contacts))
+	}
+	removed := 0
+	for _, text := range app.slots[0].texts() {
+		if strings.Contains(text, "INFO mesh removed user ") {
+			removed++
+		}
+	}
+	if removed != 0 {
+		t.Fatalf("push logged a removal despite the user-issued one: %q", app.slots[0].texts())
+	}
+	if len(app.pendingContactDeletes) != 0 {
+		t.Fatal("pending removal was not consumed by the push")
+	}
+
+	// A spontaneous eviction with no user removal in flight logs as usual.
+	app.contacts = []contact{alice}
+	app.handlePush(companion.Response{Code: companion.PushContactDeleted, Data: companion.PushContactDeletedResponse{PublicKey: pub(1)}})
+	for _, text := range app.slots[0].texts() {
+		if strings.Contains(text, "INFO mesh removed user ") {
+			removed++
+		}
+	}
+	if removed != 1 {
+		t.Fatalf("removed lines = %d, want 1 (the eviction only): %q", removed, app.slots[0].texts())
+	}
+}

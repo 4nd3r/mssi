@@ -207,7 +207,10 @@ type App struct {
 	manualChans        map[int]bool      // companion channel indexes with "manual"
 	manualContacts     map[[32]byte]bool // contact public keys with "manual"
 	pendingContactAdds map[[32]byte]bool // queued contact adds reserved before completion
-	self               string
+	// pendingContactDeletes marks contact removals the user issued through the
+	// r commands; the device's confirmation push must not log a second line.
+	pendingContactDeletes map[[32]byte]bool
+	self                  string
 
 	// lastAdvert is the newest full-record advert push; a following
 	// PUSH_CODE_CONTACTS_FULL names the newcomer the device could not store.

@@ -313,6 +313,10 @@ func (a *App) removeEntry(e listEntry) {
 	keyHex := hexUpper(c.Pub[:])
 	kind := contactTypeName(c.Type)
 	a.logContactRemoved(c)
+	if a.pendingContactDeletes == nil {
+		a.pendingContactDeletes = make(map[[32]byte]bool)
+	}
+	a.pendingContactDeletes[c.Pub] = true
 	a.startManage(func() {
 		a.contactMu.Lock()
 		defer a.contactMu.Unlock()
@@ -321,11 +325,13 @@ func (a *App) removeEntry(e listEntry) {
 			5*time.Second, companion.RespOk, companion.RespErr)
 		if err != nil {
 			a.post(func() {
+				delete(a.pendingContactDeletes, c.Pub)
 				a.logError("mesh", "delete %s %s: %v", kind, keyHex, err)
 			})
 			return
 		}
 		a.post(func() {
+			delete(a.pendingContactDeletes, c.Pub)
 			kept := a.contacts[:0]
 			for _, cur := range a.contacts {
 				if cur.Pub != c.Pub {

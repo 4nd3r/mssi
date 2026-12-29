@@ -877,9 +877,15 @@ func (a *App) handlePush(r companion.Response) {
 		}
 	case companion.PushContactDeleted:
 		if c, ok := r.Data.(companion.PushContactDeletedResponse); ok {
+			// A user-issued removal already logs when submitted; on mesh-rs
+			// this push is its confirmation, so skip the second line.
+			_, pending := a.pendingContactDeletes[c.PublicKey]
+			delete(a.pendingContactDeletes, c.PublicKey)
 			if old, ok := a.contactByPub(c.PublicKey); ok {
 				a.deleteContact(c.PublicKey)
-				a.logContactRemoved(old)
+				if !pending {
+					a.logContactRemoved(old)
+				}
 			}
 		}
 	case companion.PushContactsFull:
