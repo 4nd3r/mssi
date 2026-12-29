@@ -125,14 +125,23 @@ func (a *App) markAck(l *line, code uint32) {
 	}
 	if a.pendingAck == nil {
 		a.pendingAck = make(map[uint32]*line)
+		a.pendingAckAt = make(map[uint32]uint32)
 	}
 	if _, exists := a.pendingAck[code]; !exists && len(a.pendingAck) >= 256 {
+		// Evict the oldest waiter, not an arbitrary one: an evicted echo has
+		// no other way to lose its pending dim.
+		var oldest uint32
+		oldestAt := ^uint32(0)
 		for k := range a.pendingAck {
-			delete(a.pendingAck, k)
-			break
+			if at := a.pendingAckAt[k]; at < oldestAt {
+				oldest, oldestAt = k, at
+			}
 		}
+		delete(a.pendingAck, oldest)
+		delete(a.pendingAckAt, oldest)
 	}
 	a.pendingAck[code] = l
+	a.pendingAckAt[code] = uint32(time.Now().Unix())
 }
 
 // ackConfirmed handles PUSH_CODE_SEND_CONFIRMED for one of our contact
@@ -144,6 +153,7 @@ func (a *App) ackConfirmed(code uint32) { a.ackSeen(code) }
 func (a *App) ackSeen(code uint32) {
 	if l, ok := a.pendingAck[code]; ok {
 		delete(a.pendingAck, code)
+		delete(a.pendingAckAt, code)
 		a.logDebug("ack", "ack=%08x result=matched", code)
 		a.markLineAcked(l)
 		return

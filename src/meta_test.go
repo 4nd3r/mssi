@@ -250,6 +250,26 @@ func TestContactAckBeforeEchoLine(t *testing.T) {
 	}
 }
 
+// TestMarkAckEvictsOldest: at the pendingAck cap the oldest waiter is dropped,
+// so newer echoes keep their chance to be confirmed.
+func TestMarkAckEvictsOldest(t *testing.T) {
+	app := testApp()
+	for i := uint32(1); i <= 256; i++ {
+		app.markAck(&line{msg: &message{Timestamp: i}}, i)
+		app.pendingAckAt[i] = 1000 + i // fixed ages: code 1 is the oldest
+	}
+	app.markAck(&line{msg: &message{}}, 257)
+	if _, ok := app.pendingAck[1]; ok {
+		t.Fatal("oldest pending ACK was not evicted")
+	}
+	if _, ok := app.pendingAck[257]; !ok {
+		t.Fatal("new pending ACK was not added")
+	}
+	if len(app.pendingAck) != 256 || len(app.pendingAckAt) != 256 {
+		t.Fatalf("pendingAck sizes = %d/%d, want 256/256", len(app.pendingAck), len(app.pendingAckAt))
+	}
+}
+
 // ctrl+s rotates the current channel through config scopes, unscoped and the
 // device default; "!" marks an override that differs from the channel default.
 // A device without a default flood scope: everything is unscoped, nothing is

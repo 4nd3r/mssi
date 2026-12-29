@@ -250,6 +250,7 @@ type App struct {
 	observers      map[chanKey]map[string]bool // MQTT observers per channel message
 	observerAt     map[chanKey]uint32          // local unix time each observers key was added
 	pendingAck     map[uint32]*line            // our contact sends, so an ACK can be attached
+	pendingAckAt   map[uint32]uint32           // local unix time each pendingAck code was added
 	earlyAck       map[uint32]bool             // ACKs seen before the echo line existed
 	pendingTraces  map[uint32]*pendingTrace    // trace requests by tag, with timeout timers
 }

@@ -347,6 +347,7 @@ func (a *App) forgetLine(l *line) {
 	for k, ln := range a.pendingAck {
 		if ln == l {
 			delete(a.pendingAck, k)
+			delete(a.pendingAckAt, k)
 		}
 	}
 	for k, lines := range a.pendingReplies {
