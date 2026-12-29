@@ -176,6 +176,23 @@ func TestContactPushesAreTargeted(t *testing.T) {
 			t.Fatalf("contact push logged a reload line: %q", text)
 		}
 	}
+	// Additions report like the n commands, removals like the r command; the
+	// replace, the failed fetch and the repeated delete log nothing.
+	newLogs, removedLogs := 0, 0
+	for _, text := range app.slots[0].texts() {
+		if strings.Contains(text, "INFO mesh new user ") {
+			newLogs++
+		}
+		if strings.Contains(text, "INFO mesh removed user ") {
+			removedLogs++
+		}
+	}
+	if newLogs != 2 {
+		t.Fatalf("new-contact INFO lines = %d, want 2 (bob, carol): %q", newLogs, app.slots[0].texts())
+	}
+	if removedLogs != 1 {
+		t.Fatalf("removed-contact INFO lines = %d, want 1 (robert): %q", removedLogs, app.slots[0].texts())
+	}
 }
 
 // TestContactsFullWarns: the push follows a dropped newcomer's advert. The

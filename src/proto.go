@@ -398,28 +398,42 @@ func contactFromPushAdvert(c companion.PushNewAdvertResponse) contact {
 }
 
 // upsertContact adds a contact or replaces the entry with the same public key,
-// leaving every other contact untouched.
-func (a *App) upsertContact(c contact) {
+// leaving every other contact untouched. It reports whether the contact was
+// new to the list.
+func (a *App) upsertContact(c contact) (added bool) {
 	for i := range a.contacts {
 		if a.contacts[i].Pub == c.Pub {
 			a.contacts[i] = c
 			a.dirty = true
-			return
+			return false
 		}
 	}
 	a.contacts = append(a.contacts, c)
 	a.dirty = true
+	return true
 }
 
-// deleteContact removes the contact with the given public key, if present.
-func (a *App) deleteContact(pub [32]byte) {
+// deleteContact removes the contact with the given public key, if present. It
+// reports whether the list changed.
+func (a *App) deleteContact(pub [32]byte) (removed bool) {
 	for i := range a.contacts {
 		if a.contacts[i].Pub == pub {
 			a.contacts = append(a.contacts[:i], a.contacts[i+1:]...)
 			a.dirty = true
-			return
+			return true
 		}
 	}
+	return false
+}
+
+// logContactAdded logs a contact addition in the format of the n commands.
+func (a *App) logContactAdded(c contact) {
+	a.logInfo("mesh", "new %s %s %s", contactTypeName(c.Type), hexUpper(c.Pub[:]), c.displayName())
+}
+
+// logContactRemoved logs a contact removal in the format of the r command.
+func (a *App) logContactRemoved(c contact) {
+	a.logInfo("mesh", "removed %s %s %s", contactTypeName(c.Type), hexUpper(c.Pub[:]), c.displayName())
 }
 
 // fetchUnknownContact fetches one unknown contact by full public key after a
@@ -438,7 +452,11 @@ func (a *App) fetchUnknownContact(pub [32]byte) {
 			return
 		}
 		fresh := contactFromResponse(c)
-		a.post(func() { a.upsertContact(fresh) })
+		a.post(func() {
+			if a.upsertContact(fresh) {
+				a.logContactAdded(fresh)
+			}
+		})
 	}()
 }
 
@@ -845,7 +863,9 @@ func (a *App) handlePush(r companion.Response) {
 		// The new record arrives whole, so apply it directly.
 		if c, ok := r.Data.(companion.PushNewAdvertResponse); ok {
 			nc := contactFromPushAdvert(c)
-			a.upsertContact(nc)
+			if a.upsertContact(nc) {
+				a.logContactAdded(nc)
+			}
 			a.lastAdvert = nc
 			a.lastAdvertSet = true
 		}
@@ -857,7 +877,10 @@ func (a *App) handlePush(r companion.Response) {
 		}
 	case companion.PushContactDeleted:
 		if c, ok := r.Data.(companion.PushContactDeletedResponse); ok {
-			a.deleteContact(c.PublicKey)
+			if old, ok := a.contactByPub(c.PublicKey); ok {
+				a.deleteContact(c.PublicKey)
+				a.logContactRemoved(old)
+			}
 		}
 	case companion.PushContactsFull:
 		// The device could not store the newcomer advertised just before: the

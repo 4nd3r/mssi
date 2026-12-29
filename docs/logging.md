@@ -33,7 +33,7 @@ and the message uses the normal foreground.
 
 | level | meaning |
 |---|---|
-| `INFO` | connection and startup milestones, scope summary, MQTT connection |
+| `INFO` | connection and startup milestones, added/removed contacts (commands and firmware pushes), scope summary, MQTT connection |
 | `WARN` | non-fatal problems, such as a failed clock sync or MQTT disconnect |
 | `ERROR` | local errors and failed operations |
 | `DEBUG` | verbose internals, enabled by config `debug` or `MSSI_DEBUG` |
